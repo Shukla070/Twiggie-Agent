@@ -1,6 +1,8 @@
 """Test setup: a separate, empty database that is created again for every run."""
 
 import os
+import threading
+import time
 
 from sqlalchemy import create_engine, make_url, text
 
@@ -12,6 +14,7 @@ TEST_URL = MAIN_URL.set(database=f"{MAIN_URL.database}_test")
 settings.database_url = TEST_URL.render_as_string(hide_password=False)
 
 import pytest  # noqa: E402
+import uvicorn  # noqa: E402
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -63,3 +66,22 @@ def new_client():
         return client
 
     return make
+
+
+@pytest.fixture(scope="session")
+def live_url(database):
+    """The real server on a real port, for tests that must go over HTTP."""
+    server = uvicorn.Server(uvicorn.Config(app, port=0, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.05)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=5)
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"

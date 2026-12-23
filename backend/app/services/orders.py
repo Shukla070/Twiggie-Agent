@@ -41,7 +41,7 @@ def preview(
         raise DomainError(
             "over_limit",
             f"The total is ₹{total}, above the user's limit of ₹{max_total}. "
-            "Remove something or choose cheaper dishes.",
+            "Remove something, choose cheaper dishes, or ask the user for a new limit.",
         )
 
     confirmation = Confirmation(
@@ -101,7 +101,30 @@ def _needs_second_yes(session: Session, user: User, total: int, now: datetime) -
     return total + recent > settings.high_value_limit
 
 
+def amount_needing_second_yes(
+    session: Session, user: User, confirmation_id: str, now: datetime | None = None
+) -> int | None:
+    """The total of a confirmation that still needs a second yes, or None if it does not."""
+    now = now or _now()
+    confirmation = _find_confirmation(session, user, confirmation_id)
+    if confirmation is None or confirmation.expires_at <= now:
+        return None
+    if session.scalar(select(Order.id).where(Order.confirmation_id == confirmation.id)):
+        return None
+    if not _needs_second_yes(session, user, confirmation.total, now):
+        return None
+    return confirmation.total
+
+
 # ---------- place ----------
+
+
+def _find_confirmation(session: Session, user: User, confirmation_id: str) -> Confirmation | None:
+    return session.scalar(
+        select(Confirmation).where(
+            Confirmation.id == confirmation_id, Confirmation.user_id == user.id
+        )
+    )
 
 
 def place(
@@ -121,11 +144,7 @@ def place(
     # Lock first: if the same request arrives twice, the second waits and then finds the order.
     cart = lock_cart(session, user)
 
-    confirmation = session.scalar(
-        select(Confirmation).where(
-            Confirmation.id == confirmation_id, Confirmation.user_id == user.id
-        )
-    )
+    confirmation = _find_confirmation(session, user, confirmation_id)
     if confirmation is None:
         raise NotFound(
             "unknown_confirmation",

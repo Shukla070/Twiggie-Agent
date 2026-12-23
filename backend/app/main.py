@@ -1,16 +1,31 @@
 """The Twiggy backend. Run with: uvicorn app.main:app --reload"""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from starlette.routing import Route
 
 from app.api import accounts, commerce
 from app.api.deps import DbSession
 from app.errors import DomainError
+from app.mcp_server import mcp, mcp_app
 
-app = FastAPI(title="Twiggy", description="Food ordering for people and AI agents")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    async with mcp.session_manager.run():
+        yield
+
+
+app = FastAPI(
+    title="Twiggy", description="Food ordering for people and AI agents", lifespan=lifespan
+)
 app.include_router(accounts.router)
 app.include_router(commerce.router)
+app.router.routes.append(Route("/mcp", endpoint=mcp_app))
 
 
 @app.exception_handler(DomainError)

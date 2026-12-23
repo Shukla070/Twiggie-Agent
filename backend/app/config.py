@@ -13,6 +13,7 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://twiggy:twiggy@127.0.0.1:5433/twiggy"
     environment: str = "development"
+    public_url: str = "http://127.0.0.1:8000"
     data_dir: Path = PROJECT_ROOT / "data"
 
     default_budget: int = 500
