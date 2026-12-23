@@ -3,8 +3,8 @@
 Order food from any AI assistant, safely. Twiggy is a food delivery backend whose rules
 (diet, allergens, confirmation before ordering) are enforced in code, so they hold for every agent.
 
-**Status:** the commerce API, the MCP server, the Genie agent, the evals and the web page are ready.
-Putting it online is next.
+**Status:** the commerce API, the MCP server, the Genie agent, the evals, the web page and the
+production setup are ready.
 
 ## Run it locally
 
@@ -161,6 +161,30 @@ so it cut "8 dosas for my team" down to one. It also wrote "reply yes" without m
 now handled in code instead of in the prompt. Later, a shorter prompt broke four tasks: Genie swapped a dish
 without saying why. Now the code adds a reminder to the preview when a dish was not found or contains an
 allergen of the user. The ten riskiest tasks then passed 40 of 40 times.
+
+## Put it online
+
+The live setup is three containers on one small server: Caddy (HTTPS) -> app -> Postgres. Only Caddy can
+be reached from outside. On a new Ubuntu 24.04 server with ports 80 and 443 open:
+
+1. Run [`deploy/server-setup.sh`](deploy/server-setup.sh) as root, for example as EC2 "User data". It
+   installs Docker and downloads this repository to `/srv/twiggy`.
+2. Point a domain to the server.
+3. Run `sudo bash /srv/twiggy/deploy/deploy.sh`. The first time, it asks for the domain and the LLM keys.
+   Run it again to update to the newest version; the site is away for about 15 seconds.
+
+To check a running site from outside: `uv run python -m evals.check_live https://your-domain` in `backend`.
+
+Protection for a public site:
+
+| Risk | Answer |
+|---|---|
+| Password guessing | 20 logins per visitor in 10 minutes |
+| Many fake accounts or tokens | 30 sign-ups and 500 test tokens per visitor in 10 minutes |
+| Somebody uses up the LLM budget | 300 chat messages per visitor in 10 minutes. After $5 in a day, only the free model is used |
+| Password checks fill the memory | At most two at the same time (each needs 64 MB) |
+| Injected code in the page | A Content Security Policy allows only our own files |
+| Leaked keys | They exist only in `.env` on the server, readable by root, and never in the image |
 
 ## Test
 

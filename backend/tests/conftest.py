@@ -19,6 +19,8 @@ from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app import limits  # noqa: E402
+from app.agent import llm  # noqa: E402
 from app.config import PROJECT_ROOT  # noqa: E402
 from app.db import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
@@ -39,6 +41,12 @@ def database():
         seed(session)
     yield
     engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def fresh_limits():
+    limits._times.clear()
+    llm._spent_usd.clear()
 
 
 @pytest.fixture

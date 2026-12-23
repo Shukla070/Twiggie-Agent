@@ -7,7 +7,7 @@ import uuid
 from collections.abc import AsyncIterator, Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Depends, Header
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 
@@ -15,6 +15,7 @@ from app.agent import genie
 from app.api.deps import CurrentUser, DbSession
 from app.db import SessionLocal
 from app.errors import Conflict
+from app.limits import Limit
 from app.models import Conversation, User
 from app.schemas import CartOut, ChatIn, ChatOut
 from app.services import cart, habits, users
@@ -68,7 +69,7 @@ def _refuse_if_busy(user: User) -> None:
         raise Conflict("still_answering", "Genie is still answering your last message.")
 
 
-@router.post("")
+@router.post("", dependencies=[Depends(Limit("chat", 300))])
 async def send(
     body: ChatIn, user: CurrentUser, authorization: Annotated[str | None, Header()] = None
 ) -> StreamingResponse:

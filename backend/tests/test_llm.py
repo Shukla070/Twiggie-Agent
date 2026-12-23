@@ -20,7 +20,7 @@ def call(index, id=None, name=None, arguments=None):
     return Obj(index=index, id=id, function=Obj(name=name, arguments=arguments))
 
 
-def provider(name, *pieces, fails_at=None):
+def provider(name, *pieces, fails_at=None, price=1):
     async def create(**_):
         async def stream():
             for number, item in enumerate(pieces):
@@ -33,7 +33,7 @@ def provider(name, *pieces, fails_at=None):
         return stream()
 
     client = Obj(chat=Obj(completions=Obj(create=create)))
-    return llm.Provider(name, "model", client, input_price=1, output_price=2)
+    return llm.Provider(name, "model", client, input_price=price, output_price=price * 2)
 
 
 async def ask(monkeypatch, *providers):

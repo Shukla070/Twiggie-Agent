@@ -22,3 +22,7 @@ class Conflict(DomainError):
 
 class Unauthorized(DomainError):
     status = 401
+
+
+class TooManyRequests(DomainError):
+    status = 429

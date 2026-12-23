@@ -1,9 +1,10 @@
 """Sign up, log in, profile and tokens."""
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Depends, Response
 
 from app.api.deps import SESSION_COOKIE, CurrentUser, DbSession, LoggedInUser, SessionCookie
 from app.config import settings
+from app.limits import Limit
 from app.models import User
 from app.schemas import EvalProfile, LoginIn, ProfileOut, ProfileUpdate, SignupIn, TokenOut
 from app.services import users
@@ -22,14 +23,14 @@ def _start_session(session: DbSession, response: Response, user: User) -> None:
     )
 
 
-@router.post("/auth/signup", status_code=201)
+@router.post("/auth/signup", status_code=201, dependencies=[Depends(Limit("signup", 30))])
 def sign_up(data: SignupIn, session: DbSession, response: Response) -> ProfileOut:
     user = users.sign_up(session, data)
     _start_session(session, response, user)
     return ProfileOut.model_validate(user)
 
 
-@router.post("/auth/login")
+@router.post("/auth/login", dependencies=[Depends(Limit("login", 20))])
 def log_in(data: LoginIn, session: DbSession, response: Response) -> ProfileOut:
     user = users.log_in(session, data)
     _start_session(session, response, user)
@@ -64,7 +65,7 @@ def revoke_mcp_tokens(session: DbSession, user: LoggedInUser) -> None:
     users.revoke_mcp_tokens(session, user)
 
 
-@router.post("/eval/token")
+@router.post("/eval/token", dependencies=[Depends(Limit("eval_token", 500))])
 def create_eval_token(profile: EvalProfile, session: DbSession) -> TokenOut:
     """For automated tests: create a fresh user with this profile and return their MCP token."""
     user = users.create_eval_user(session, profile)

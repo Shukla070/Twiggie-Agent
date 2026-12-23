@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     bedrock_region: str = "ap-south-1"
     groq_api_key: str = ""
     reasoning_effort: str = "low"
+    # After this, Genie uses the free backup model until the next day.
+    daily_llm_budget_usd: float = 5
 
     default_budget: int = 500
     high_value_limit: int = 2000

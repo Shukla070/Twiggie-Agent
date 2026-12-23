@@ -2,8 +2,10 @@
 
 import json
 import logging
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 from functools import cache
 from typing import Any
 
@@ -12,6 +14,8 @@ from openai import AsyncOpenAI, OpenAIError
 from app.config import settings
 
 logger = logging.getLogger(__name__)
+
+_spent_usd: Counter[date] = Counter()  # per day, since the server started
 
 
 class ModelUnavailable(Exception):
@@ -45,10 +49,12 @@ class Usage:
             return
         self.input_tokens += tokens.prompt_tokens
         self.output_tokens += tokens.completion_tokens
-        self.cost_usd += (
+        cost = (
             tokens.prompt_tokens * provider.input_price
             + tokens.completion_tokens * provider.output_price
         ) / 1_000_000
+        self.cost_usd += cost
+        _spent_usd[date.today()] += cost
 
 
 @cache
@@ -77,6 +83,9 @@ async def ask(
 ) -> dict:
     """Get the next assistant message. Its text is passed to `on_text` while it is written."""
     for provider in providers():
+        is_free = provider.input_price == 0
+        if not is_free and _spent_usd[date.today()] >= settings.daily_llm_budget_usd:
+            continue
         started = False
         try:
             stream = await provider.client.chat.completions.create(

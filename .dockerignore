@@ -1,0 +1,9 @@
+# Only these folders may go into the image. Above all, never .env.
+*
+!backend
+!data
+!frontend
+**/.venv
+**/__pycache__
+**/node_modules
+**/dist

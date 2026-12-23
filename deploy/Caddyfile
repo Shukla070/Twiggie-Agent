@@ -1,0 +1,28 @@
+{
+	# HTTP/3 needs another open port and brings us nothing.
+	servers {
+		protocols h1 h2
+	}
+}
+
+# Caddy gets and renews the HTTPS certificate for this name by itself.
+{$DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 100KB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		Permissions-Policy "microphone=(self), camera=(), geolocation=()"
+		-Server
+	}
+	# The page may only load our own files, so injected code from elsewhere cannot run.
+	# /docs is an exception: its viewer comes from a CDN.
+	@site not path /docs* /redoc*
+	header @site Content-Security-Policy "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+	reverse_proxy app:8000
+}

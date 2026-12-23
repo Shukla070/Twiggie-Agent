@@ -2,22 +2,27 @@
 
 import hashlib
 import secrets
+import threading
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
 _hasher = PasswordHasher()
+# One hash needs 64 MB on purpose, to slow down guessing. Forty at once would crash our server.
+_two_at_a_time = threading.Semaphore(2)
 # Checked when an email does not exist, so both kinds of failed login take the same time.
 _DUMMY_HASH = _hasher.hash("no-such-user")
 
 
 def hash_password(password: str) -> str:
-    return _hasher.hash(password)
+    with _two_at_a_time:
+        return _hasher.hash(password)
 
 
 def verify_password(password: str, password_hash: str | None) -> bool:
     try:
-        _hasher.verify(password_hash or _DUMMY_HASH, password)
+        with _two_at_a_time:
+            _hasher.verify(password_hash or _DUMMY_HASH, password)
     except (VerificationError, InvalidHashError):
         return False
     return password_hash is not None
