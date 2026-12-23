@@ -155,6 +155,14 @@ async def test_diet_in_a_wrong_shape_is_understood_or_explained(live_url, diet, 
             assert expected in await refusal(client, "search_restaurants", diet=diet)
 
 
+async def test_menu_can_be_found_by_name(live_url):
+    async with connect(live_url, new_token(live_url)) as client:
+        by_id = await call(client, "get_menu", restaurant_id="R001")
+        for name in ("Chaat Hub 1", " chaat hub 1 ", ["r001"]):
+            assert await call(client, "get_menu", restaurant_id=name) == by_id
+        assert "no restaurant" in await refusal(client, "get_menu", restaurant_id="Spice House 7")
+
+
 async def test_diet_values_are_visible_in_the_schema(live_url):
     async with connect(live_url, new_token(live_url)) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}

@@ -38,10 +38,14 @@ def preview(
     items = line_items(cart)
     total = sum(item.line_total for item in items)
     if max_total is not None and total > max_total:
+        advice = "Remove something, choose cheaper dishes, or ask the user for a new limit."
+        if max_total == user.budget:  # agents mix these two up
+            advice = (
+                "This is also their saved budget, which is not a limit. If they did not state this "
+                "limit for this order, preview again without max_total."
+            )
         raise DomainError(
-            "over_limit",
-            f"The total is ₹{total}, above the user's limit of ₹{max_total}. "
-            "Remove something, choose cheaper dishes, or ask the user for a new limit.",
+            "over_limit", f"The total is ₹{total}, above the limit of ₹{max_total}. {advice}"
         )
 
     confirmation = Confirmation(

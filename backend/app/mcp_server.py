@@ -100,8 +100,14 @@ def request() -> Iterator[tuple[Session, User]]:
 
 class TwiggyServer(MCPServer):
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Context | None = None):
-        """Agents often fill unused fields with null, "" or []. Treat those as not given."""
+        """Accept two common habits of agents.
+
+        They fill unused fields with null, "" or [], and they send ["veg"] where "veg" is expected.
+        """
         given = {key: value for key, value in arguments.items() if value not in (None, "", [])}
+        for key, value in given.items():
+            if isinstance(value, list) and len(value) == 1 and key != "avoid_allergens":
+                given[key] = value[0]
         return await super().call_tool(name, given, context)
 
 
@@ -182,7 +188,7 @@ def search_restaurants(
 
 @mcp.tool(title="Get a menu", annotations=READ_ONLY)
 def get_menu(
-    restaurant_id: Annotated[str, Field(description="Restaurant id, such as R001")],
+    restaurant_id: Annotated[str, Field(description="Restaurant id or full name, such as R001")],
 ) -> MenuOut:
     """Get the menu of one restaurant, split into dishes that are safe for the user and blocked."""
     with request() as (session, user):

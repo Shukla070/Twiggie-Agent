@@ -3,7 +3,7 @@
 import re
 from collections import Counter
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.domain.eta import MAX_DELIVERY_KM, distance_km, eta_minutes
@@ -204,8 +204,12 @@ def _explain(candidates: int, matched: int, removed: Counter[str], city: str) ->
 
 
 def get_menu(session: Session, user: User, restaurant_id: str) -> MenuOut:
-    restaurant = session.get(
-        Restaurant, restaurant_id.strip().upper(), options=[selectinload(Restaurant.dishes)]
+    """`restaurant_id` may also be the full name, because that is what people say."""
+    wanted = restaurant_id.strip().lower()
+    restaurant = session.scalar(
+        select(Restaurant)
+        .where(or_(func.lower(Restaurant.id) == wanted, func.lower(Restaurant.name) == wanted))
+        .options(selectinload(Restaurant.dishes))
     )
     if restaurant is None:
         raise NotFound("restaurant_not_found", f"There is no restaurant '{restaurant_id}'.")
