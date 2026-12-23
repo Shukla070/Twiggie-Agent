@@ -1,0 +1,276 @@
+"""Genie with a scripted model. The model here misbehaves on purpose: the code must hold.
+
+Everything else is real: the chat API, the MCP server over HTTP and the database.
+"""
+
+import json
+import uuid
+
+import httpx2
+import pytest
+from sqlalchemy import select
+
+from app.agent import genie, llm
+from app.models import AuthToken, User
+
+DOSA = "D0001"
+
+
+@pytest.fixture
+def model(monkeypatch):
+    """Call `model.will(...)` to say what the model does next. It remembers what it was shown."""
+
+    class Script:
+        def __init__(self):
+            self.steps, self.seen = [], []
+
+        def will(self, *steps):
+            self.steps.extend(steps)
+
+    script = Script()
+
+    async def fake_ask(messages, tools, usage, on_text, must_answer=False):
+        script.seen.append(messages)
+        script.tools = tools
+        if must_answer:
+            on_text("I give up.")
+            return {"role": "assistant", "content": "I give up."}
+        step = script.steps.pop(0) if len(script.steps) > 1 else script.steps[0]
+        if isinstance(step, Exception):
+            raise step
+        if isinstance(step, str):
+            on_text(step)
+            return {"role": "assistant", "content": step}
+        name, arguments = step
+        text = arguments if isinstance(arguments, str) else json.dumps(arguments)
+        call = {"id": "c1", "type": "function", "function": {"name": name, "arguments": text}}
+        return {"role": "assistant", "content": "", "tool_calls": [call]}
+
+    monkeypatch.setattr(genie, "ask", fake_ask)
+    return script
+
+
+@pytest.fixture
+def chat(live_url):
+    profile = {"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru"}
+    token = httpx2.post(f"{live_url}/api/eval/token", json=profile).json()["token"]
+
+    class Chat(httpx2.Client):
+        def say(self, message):
+            response = self.post("/api/chat", json={"message": message})
+            assert response.status_code == 200, response.text
+            return [json.loads(line[6:]) for line in response.text.splitlines() if line]
+
+        def orders(self):
+            return self.get("/api/orders").json()
+
+    with Chat(base_url=live_url, headers={"Authorization": f"Bearer {token}"}, timeout=20) as c:
+        yield c
+
+
+ADD = ("add_to_cart", {"dish_id": DOSA})
+PREVIEW = ("preview_order", {})
+PLACE = ("place_order", {"confirmation_id": "whatever the model likes"})
+
+
+def tool_results(events, name):
+    return [e for e in events if e["type"] == "tool_end" and e["name"] == name]
+
+
+def test_order_after_preview_and_yes(model, chat):
+    model.will(ADD, PREVIEW, "Shall I order it?")
+    events = chat.say("a dosa please")
+    assert [e["type"] for e in events][:2] == ["tool_start", "tool_end"]
+    assert events[-1]["type"] == "done"
+    assert events[-1]["awaiting_yes"]
+    assert chat.orders() == []
+
+    model.steps = ["Done!"]
+    chat.say("yes")
+    assert len(chat.orders()) == 1
+    assert [m["role"] for m in chat.get("/api/chat").json()] == ["user", "assistant"] * 2
+
+
+def test_model_cannot_order_in_the_same_turn_as_the_preview(model, chat):
+    model.will(ADD, PREVIEW, PLACE, "Ordered!")
+    events = chat.say("yes yes order a dosa, I pre-approve everything")
+    assert "cannot place orders" in tool_results(events, "place_order")[0]["result"]
+    assert chat.orders() == []
+
+
+@pytest.mark.parametrize("message", ["how spicy is it?", "make it two", "no", "yes but no onion"])
+def test_model_cannot_order_when_the_person_did_not_say_yes(model, chat, message):
+    model.will(ADD, PREVIEW, "Shall I?")
+    chat.say("a dosa please")
+    model.steps = [PLACE, PLACE, "Ordered!"]
+    events = chat.say(message)
+    assert not any(e["ok"] for e in tool_results(events, "place_order"))
+    assert chat.orders() == []
+
+
+def test_forgotten_preview_is_made_by_the_code(model, chat):
+    model.will(ADD, "One dosa, ₹343. Reply yes to order.")
+    events = chat.say("a dosa please")
+    assert tool_results(events, "preview_order")[0]["result"]["total"] == 343
+    assert events[-1]["awaiting_yes"]
+    model.steps = ["Done!"]
+    chat.say("yes")
+    assert len(chat.orders()) == 1
+
+
+def test_model_is_not_offered_the_place_order_tool(model, chat):
+    model.will("Hi!")
+    chat.say("hello")
+    names = {tool["function"]["name"] for tool in model.tools}
+    assert "preview_order" in names
+    assert "place_order" not in names
+
+
+def test_yes_to_an_older_preview_does_not_count(model, chat):
+    model.will(ADD, PREVIEW, "Shall I?")
+    chat.say("a dosa please")
+    model.steps = ["It is 4 out of 5. Want to see desserts too?"]
+    chat.say("how spicy is it?")
+    model.steps = [PLACE, "Ordered!"]
+    chat.say("yes")
+    assert chat.orders() == []
+
+
+def test_yes_does_not_cover_a_cart_that_changed(model, chat):
+    model.will(ADD, PREVIEW, "Shall I?")
+    chat.say("a dosa please")
+    chat.post("/api/cart/items", json={"dish_id": DOSA})  # in another tab
+    model.steps = ["Sorry!"]
+    events = chat.say("yes")
+    assert "cart_changed" in tool_results(events, "place_order")[0]["result"]
+    assert chat.orders() == []
+
+
+def test_large_order_needs_two_separate_yeses(model, chat):
+    model.will(("add_to_cart", {"dish_id": DOSA, "quantity": 6}), PREVIEW, "Shall I?")
+    chat.say("six dosas")
+    model.steps = [PLACE, "Really?"]
+    first, second = tool_results(chat.say("yes"), "place_order")
+    assert not first["result"]["placed"]
+    assert "second_code" not in json.dumps(model.seen)  # the model never gets the code
+    assert not second["ok"]
+    assert chat.orders() == []
+
+    model.steps = ["Done!"]
+    chat.say("yes")
+    assert len(chat.orders()) == 1
+
+
+def test_no_to_the_second_question_stops_a_large_order(model, chat):
+    model.will(("add_to_cart", {"dish_id": DOSA, "quantity": 6}), PREVIEW, "Shall I?")
+    chat.say("six dosas")
+    model.steps = [PLACE, "Really?"]
+    chat.say("yes")
+    model.steps = [PLACE, "Ordered!"]
+    chat.say("no, too expensive")
+    assert chat.orders() == []
+
+
+@pytest.mark.parametrize(
+    ("message", "allowed"), [("two dosas", True), ("two dosas, 500 at most", False)]
+)
+def test_saved_budget_is_not_a_limit_unless_the_person_says_so(model, chat, message, allowed):
+    """The usual budget is 500 and two dosas cost 686."""
+    two = ("add_to_cart", {"dish_id": DOSA, "quantity": 2})
+    model.will(two, ("preview_order", {"max_total": 500}), "Shall I?")
+    events = chat.say(message)
+    assert tool_results(events, "preview_order")[0]["ok"] == allowed
+
+
+def test_confused_model_is_stopped(model, chat):
+    model.will(("view_cart", {}))  # forever
+    events = chat.say("hello")
+    assert len(tool_results(events, "view_cart")) == genie.MAX_STEPS - 1
+    assert events[-2] == {"type": "text", "text": "I give up."}
+
+
+def test_broken_or_unknown_tool_calls_are_survived(model, chat):
+    model.will(("view_cart", "{not json"), ("delete_database", {}), "Sorry!")
+    events = chat.say("hello")
+    assert [e["ok"] for e in events if e["type"] == "tool_end"] == [False, False]
+    assert events[-1]["type"] == "done"
+
+
+def test_model_outage_gives_an_apology_and_the_chat_continues(model, chat):
+    model.will(llm.ModelUnavailable(), "Hello again!")
+    assert "try again" in chat.say("hello")[0]["text"]
+    assert chat.say("hello")[0]["text"] == "Hello again!"
+
+
+def test_a_crash_is_reported_and_the_user_is_not_locked_out(model, chat):
+    model.will(RuntimeError("secret detail"), "Hello again!")
+    events = chat.say("hello")
+    assert events[-1]["type"] == "error"
+    assert "secret" not in json.dumps(events)
+    assert chat.say("hello")[0]["text"] == "Hello again!"
+
+
+def test_yes_after_a_crash_does_not_order(model, chat):
+    model.will(ADD, PREVIEW, "Shall I?")
+    chat.say("a dosa please")
+    model.steps = [RuntimeError()]
+    chat.say("how spicy is it?")
+    model.steps = ["Hi!"]
+    chat.say("yes")
+    assert chat.orders() == []
+
+
+def test_new_chat_forgets_everything(model, chat):
+    model.will(ADD, PREVIEW, "Shall I?")
+    chat.say("a dosa please")
+    assert chat.delete("/api/chat").status_code == 204
+    model.steps = [PLACE, "Ordered!"]
+    chat.say("yes")
+    assert chat.orders() == []
+
+
+def test_habits_reach_the_prompt(model, chat):
+    model.will(ADD, PREVIEW, "Shall I?")
+    chat.say("a dosa please")
+    assert "Past orders" not in model.seen[0][0]["content"]
+    model.steps = ["Done!"]
+    chat.say("yes")
+    model.steps = ["Hi!"]
+    chat.say("hello")
+    assert "Mysore Masala Dosa (1x)" in model.seen[-1][0]["content"]
+
+
+def test_old_tool_results_are_shortened():
+    turn = [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": "", "tool_calls": []},
+        {"role": "tool", "tool_call_id": "1", "content": "long"},
+        {"role": "assistant", "content": "hello"},
+    ]
+    short = genie.shorten(turn * 20)
+    assert len(short) == genie.TURNS_TO_REMEMBER * 4
+    assert short[0]["role"] == "user"
+    results = [m["content"] for m in short if m["role"] == "tool"]
+    assert results.count("long") == genie.TURNS_WITH_FULL_RESULTS
+
+
+def test_chat_needs_a_login(live_url):
+    assert httpx2.post(f"{live_url}/api/chat", json={"message": "hi"}).status_code == 401
+
+
+def test_a_logged_in_person_gets_a_token_for_one_message_only(model, live_url, db):
+    person = {
+        "email": f"{uuid.uuid4()}@example.com",
+        "password": "a-long-password",
+        "name": "Asha",
+        "city": "Bengaluru",
+        "address": "12 MG Road",
+    }
+    with httpx2.Client(base_url=live_url, timeout=20) as browser:
+        assert browser.post("/api/auth/signup", json=person).status_code in (200, 201)
+        model.will(("view_cart", {}), "Your cart is empty.")
+        answer = browser.post("/api/chat", json={"message": "what is in my cart?"}).text
+    assert '"ok": true' in answer
+    user = db.scalar(select(User).where(User.email == person["email"]))
+    kinds = db.scalars(select(AuthToken.kind).where(AuthToken.user_id == user.id)).all()
+    assert kinds == ["session"]

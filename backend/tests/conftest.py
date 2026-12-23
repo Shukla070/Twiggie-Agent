@@ -77,6 +77,7 @@ def live_url(database):
     while not server.started:
         time.sleep(0.05)
     port = server.servers[0].sockets[0].getsockname()[1]
+    settings.mcp_url = f"http://127.0.0.1:{port}/mcp"
     yield f"http://127.0.0.1:{port}"
     server.should_exit = True
     thread.join(timeout=5)

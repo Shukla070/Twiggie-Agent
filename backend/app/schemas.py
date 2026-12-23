@@ -256,3 +256,15 @@ class PlaceOut(BaseModel):
     message: str
     order: OrderOut | None = None
     second_code: str | None = None
+
+
+# ---------- chat ----------
+
+
+class ChatIn(BaseModel):
+    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str

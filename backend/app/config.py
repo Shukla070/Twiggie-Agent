@@ -14,7 +14,14 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://twiggy:twiggy@127.0.0.1:5433/twiggy"
     environment: str = "development"
     public_url: str = "http://127.0.0.1:8000"
+    # Genie uses our MCP server over HTTP, like any other client.
+    mcp_url: str = "http://127.0.0.1:8000/mcp"
     data_dir: Path = PROJECT_ROOT / "data"
+
+    bedrock_api_key: str = ""
+    bedrock_region: str = "ap-south-1"
+    groq_api_key: str = ""
+    reasoning_effort: str = "low"
 
     default_budget: int = 500
     high_value_limit: int = 2000

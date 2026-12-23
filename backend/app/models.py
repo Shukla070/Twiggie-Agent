@@ -152,3 +152,17 @@ class Order(Base):
     cancelled_at: Mapped[datetime | None]
 
     restaurant: Mapped[Restaurant] = relationship()
+
+
+class Conversation(Base):
+    """The chat of one user with Genie."""
+
+    __tablename__ = "conversations"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    messages: Mapped[list] = mapped_column(JSONB)
+    # The preview that a "yes" in the next message would confirm.
+    preview: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
