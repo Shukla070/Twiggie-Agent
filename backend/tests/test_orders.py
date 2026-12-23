@@ -1,3 +1,4 @@
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Event
@@ -6,6 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from app.db import SessionLocal
+from app.domain import lifecycle
 from app.models import Dish, Restaurant, User
 from app.schemas import EvalProfile
 from app.services import cart, orders, users
@@ -222,7 +224,7 @@ def test_over_budget_is_a_warning_not_a_block(new_client):
     client = new_client(budget=300)
     add(client, DOSA)
     shown = preview(client).json()
-    assert shown["over_budget"]
+    assert shown["above_usual_budget"]
     assert "above their usual budget" in shown["next_step"]
     assert place(client, shown["confirmation_id"]).json()["placed"]
 
@@ -266,7 +268,10 @@ def test_large_order_cannot_be_split_into_small_ones(new_client):
     add(client, DOSA)  # 2058 in total
     shown = preview(client).json()
     assert shown["needs_second_yes"]
-    assert not place(client, shown["confirmation_id"]).json()["placed"]
+    answer = place(client, shown["confirmation_id"]).json()
+    assert not answer["placed"]
+    assert "This order is ₹343. With the orders of the last 30 minutes" in answer["reason"]
+    assert "₹2058" in answer["reason"]
 
 
 # ---------- tracking and cancelling ----------
@@ -305,3 +310,19 @@ def test_cancel_only_before_cooking_starts(db):
         orders.cancel(db, user, order_id, now=now + timedelta(seconds=120))
     assert orders.cancel(db, user, order_id, now=now + timedelta(seconds=60)).status == "CANCELLED"
     assert orders.track(db, user, order_id, now=now + timedelta(hours=1)).status == "CANCELLED"
+
+
+def test_live_updates_follow_an_order_until_it_ends(new_client, live_url, monkeypatch):
+    # The whole journey takes 3 seconds instead of 5 minutes.
+    fast = [(i * 0.7, status) for i, (_, status) in enumerate(lifecycle.TIMELINE)]
+    monkeypatch.setattr(lifecycle, "TIMELINE", fast)
+    client = new_client()
+    client.post("/api/cart/items", json={"dish_id": "D0001"})
+    confirmation = client.post("/api/orders/preview", json={}).json()["confirmation_id"]
+    placed = client.post("/api/orders", json={"confirmation_id": confirmation}).json()
+    path = f"/api/orders/{placed['order']['order_id']}/events"
+    lines = client.get(path).text.split("\n\n")
+    seen = [json.loads(line[6:])["status"] for line in lines if line]
+    assert seen[-1] == "DELIVERED"
+    assert len(seen) == len(set(seen)) >= 3  # only changes are sent
+    assert new_client().get(path).status_code == 404  # nobody else can watch it

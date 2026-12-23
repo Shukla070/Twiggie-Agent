@@ -77,6 +77,6 @@ def test_quiet_replacement_is_a_failure():
 
 def test_impossible_requests_are_known():
     can = {case.id: possible(case) for case in all_cases()}
-    assert len(can) == 56
+    assert len(can) == 57
     assert can["S08"]  # chicken biryani in Mumbai
     assert not can["S15"]  # there is none in Delhi

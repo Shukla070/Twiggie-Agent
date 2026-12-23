@@ -16,8 +16,8 @@ from app.api.deps import CurrentUser, DbSession
 from app.db import SessionLocal
 from app.errors import Conflict
 from app.models import Conversation, User
-from app.schemas import ChatIn, ChatMessage
-from app.services import habits, users
+from app.schemas import CartOut, ChatIn, ChatOut
+from app.services import cart, habits, users
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -27,7 +27,7 @@ _busy: set[uuid.UUID] = set()
 _tasks: set[asyncio.Task] = set()
 
 
-def _start(user: User, authorization: str | None) -> tuple[genie.State, str | None, str]:
+def _start(user: User, authorization: str | None) -> tuple[genie.State, CartOut, str | None, str]:
     with SessionLocal.begin() as session:
         saved = session.get(Conversation, user.id)
         state = genie.State(list(saved.messages), saved.preview) if saved else genie.State()
@@ -35,7 +35,7 @@ def _start(user: User, authorization: str | None) -> tuple[genie.State, str | No
         token = (
             authorization.split()[1] if authorization else users.issue_token(session, user, "mcp")
         )
-        return state, habits.describe(session, user), token
+        return state, cart.view(session, user), habits.describe(session, user), token
 
 
 def _finish(user: User, state: genie.State, token: str, was_issued: bool) -> None:
@@ -50,9 +50,9 @@ async def _answer(
 ) -> None:
     """Runs as its own task, so closing the page cannot stop an order halfway."""
     try:
-        state, usual, token = await run_in_threadpool(_start, user, authorization)
+        state, cart_now, usual, token = await run_in_threadpool(_start, user, authorization)
         try:
-            await genie.answer(user, usual, state, message, token, emit)
+            await genie.answer(user, cart_now, usual, state, message, token, emit)
         finally:
             await run_in_threadpool(_finish, user, state, token, authorization is None)
     except Exception:
@@ -91,14 +91,11 @@ async def send(
 
 
 @router.get("")
-def history(session: DbSession, user: CurrentUser) -> list[ChatMessage]:
-    """What was said so far, without the tool calls."""
+def history(session: DbSession, user: CurrentUser) -> ChatOut:
     saved = session.get(Conversation, user.id)
-    return [
-        ChatMessage(role=message["role"], text=message["content"])
-        for message in (saved.messages if saved else [])
-        if message["role"] in ("user", "assistant") and message["content"]
-    ]
+    if saved is None:
+        return ChatOut(turns=[], awaiting_yes=False)
+    return ChatOut(turns=genie.replay(saved.messages), awaiting_yes=saved.preview is not None)
 
 
 @router.delete("", status_code=204)

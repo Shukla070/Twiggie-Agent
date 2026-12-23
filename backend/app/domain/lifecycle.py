@@ -28,6 +28,7 @@ TIMELINE = [
 
 # Once the kitchen starts cooking, it is too late to cancel.
 CANCELLABLE = {OrderStatus.PLACED, OrderStatus.ACCEPTED}
+FINISHED = {OrderStatus.DELIVERED, OrderStatus.CANCELLED}
 
 
 def status_at(placed_at: datetime, now: datetime, cancelled_at: datetime | None) -> OrderStatus:

@@ -65,12 +65,15 @@ def test_similar_dishes_when_there_is_no_exact_match(new_client):
     result = search(new_client("veg", city="Pune"), query="paneer biryanis", limit=20)
     assert not result["exact_match"]
     assert "No exact match" in result["message"]
+    assert "safe for this user" in result["message"]
     assert all("Paneer" in dish["name"] for dish in dishes_in(result))
 
 
 def test_words_that_are_not_dish_names_are_ignored(new_client):
     client = new_client("veg")
     assert search(client, query="spicy paneer food") == search(client, query="paneer")
+    assert search(client, query="a light lunch") == search(client)
+    assert search(client, query="vegan")["results"] == []  # we can't promise that, so say so
 
 
 def test_restaurant_can_be_found_by_full_name(new_client):

@@ -76,5 +76,23 @@ async def test_no_provider(monkeypatch):
 @pytest.mark.parametrize(("message", "warned"), [("Egg fried rice", True), ("a dosa", False)])
 async def test_prompt_points_out_an_allergen_in_the_message(message, warned):
     user = Obj(diet="nonveg", allergens=["egg"], budget=500, city="Pune")
-    prompt = system_prompt(user, message, datetime(2026, 12, 23, 20), None)
+    prompt = system_prompt(user, message, datetime(2026, 12, 23, 20), Obj(items=[]), None)
     assert ("Their message mentions egg" in prompt) == warned
+
+
+@pytest.mark.parametrize(
+    ("message", "language"),
+    [
+        ("mujhe do masala dosa chahiye", "Hinglish"),
+        ("Kuch teekha khilao, 250 ke andar", "Hinglish"),
+        ("मुझे कुछ तीखा खाना है", "Devanagari"),
+        ("do you have aloo paratha or gulab jamun?", "English"),  # Hindi dishes, English words
+        ("yes", "English"),
+    ],
+)
+def test_prompt_names_the_language_of_the_answer(message, language):
+    user = Obj(diet="veg", allergens=[], budget=500, city="Pune")
+    last_line = system_prompt(
+        user, message, datetime(2026, 12, 23, 20), Obj(items=[]), None
+    ).splitlines()[-1]
+    assert language in last_line

@@ -7,6 +7,7 @@ a yes, this code places that order.
 """
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -18,15 +19,17 @@ from mcp.client.streamable_http import streamable_http_client
 
 from app.agent.consent import is_yes
 from app.agent.llm import ModelUnavailable, Usage, arguments_of, ask, assistant_message
-from app.agent.prompt import system_prompt
+from app.agent.prompt import mentioned_allergens, system_prompt
 from app.config import settings
 from app.models import User
+from app.schemas import CartOut
 
 INDIA = ZoneInfo("Asia/Kolkata")
 MAX_STEPS = 10  # model calls per message, so a confused model cannot run forever
 TURNS_TO_REMEMBER = 12
 TURNS_WITH_FULL_RESULTS = 2
 CART_CHANGES = ("add_to_cart", "update_cart_item")
+ASKS_FOR_YES = re.compile("yes|haan|हाँ|हां", re.IGNORECASE)
 
 Emit = Callable[[dict], None]
 
@@ -46,12 +49,14 @@ class Turn:
 
     state: State
     text: str
-    budget: int
+    user: User
+    cart: CartOut  # before this message
     mcp: Client
     emit: Emit
     usage: Usage = field(default_factory=Usage)
     new_preview: dict | None = None
     cart_changed: bool = False  # since the last preview
+    not_found: list[str] = field(default_factory=list)  # dishes and restaurants that do not exist
 
     async def run(self, system: str) -> None:
         tools = [
@@ -87,7 +92,7 @@ class Turn:
             results = [await self._run_tool(call) for call in calls]
             messages.extend([reply, *results])
             if not calls:
-                if self.cart_changed and "yes" in reply["content"].lower():
+                if self._shows_a_preview(reply["content"]):
                     await self._make_the_preview_real()
                 break
 
@@ -109,6 +114,10 @@ class Turn:
         else:
             event["arguments"] = arguments = self._without_invented_limits(arguments)
             ok, result = await self._call_mcp(name, arguments)
+            if ok and name == "search_restaurants" and not result["exact_match"]:
+                self.not_found.append(str(arguments.get("query") or arguments.get("cuisine")))
+            if not ok and "[restaurant_not_found]" in result:
+                self.not_found.append(str(arguments.get("restaurant_id")))
             if ok and name == "preview_order":
                 self.new_preview = {"confirmation_id": result["confirmation_id"]}
                 self.cart_changed = False
@@ -120,7 +129,23 @@ class Turn:
             message["content"] += (
                 "\nThe user has not confirmed this. Call preview_order before you answer them."
             )
+        if ok and name == "preview_order":
+            message["content"] += self._what_to_explain()
         return message
+
+    def _what_to_explain(self) -> str:
+        """Models tend to swap a dish without a word. A note right before they write prevents it."""
+        reasons = [f"no exact match was found for '{query}'" for query in self.not_found]
+        reasons += [
+            f"the user is allergic to {allergen}, which their message mentions"
+            for allergen in mentioned_allergens(self.user, self.text)
+        ]
+        if not reasons:
+            return ""
+        return (
+            f"\nNote: {' and '.join(reasons)}. If this is something else than they asked for, "
+            "start your answer by saying that you can't offer what they asked for, and why."
+        )
 
     @staticmethod
     def _tool_message(call_id: str, result: dict | str) -> dict:
@@ -130,16 +155,23 @@ class Turn:
     def _without_invented_limits(self, arguments: dict) -> dict:
         """Models like to turn the usual budget into a hard limit. Only the person can do that."""
         typed = " ".join(m["content"] for m in self.state.messages if m["role"] == "user")
-        if str(self.budget) in typed:
+        if str(self.user.budget) in typed:
             return arguments
         return {
             name: value
             for name, value in arguments.items()
-            if name not in ("max_total", "max_price") or value != self.budget
+            if name not in ("max_total", "max_price") or value != self.user.budget
         }
 
+    def _shows_a_preview(self, text: str) -> bool:
+        """Does the model ask for a yes to the cart, although preview_order was not called?"""
+        if not ASKS_FOR_YES.search(text):
+            return False
+        shows_the_cart = self.cart.items and str(self.cart.total) in text.replace(",", "")
+        return self.cart_changed or bool(shows_the_cart and self.new_preview is None)
+
     async def _make_the_preview_real(self) -> None:
-        """The model asked for a yes after a cart change, but forgot to call preview_order."""
+        """The model asked for a yes, but forgot to call preview_order."""
         call = {"id": f"preview_{len(self.state.messages)}", "name": "preview_order"}
         request = assistant_message("", [{**call, "arguments": "{}"}])
         self.state.messages += [request, await self._run_tool(request["tool_calls"][0])]
@@ -156,8 +188,8 @@ class Turn:
             # A large order needs a second yes. We keep the code. The model never sees it.
             self.new_preview = {**preview, "second_code": result.pop("second_code")}
             result["message"] = (
-                f"NOT placed yet. Spending above ₹{settings.high_value_limit} needs a second yes. "
-                "Tell the user the total again and ask them to confirm this amount."
+                f"NOT placed yet. {result['reason']} That needs a second yes. "
+                "Tell the user exactly this and ask them to confirm."
             )
         self.emit({"type": "tool_end", **event, "ok": ok, "result": result})
         self.state.messages += [
@@ -186,17 +218,46 @@ def shorten(messages: list[dict]) -> list[dict]:
     ]
 
 
+def replay(messages: list[dict]) -> list[dict]:
+    """Turn a saved chat back into the events that were streamed when it happened."""
+    turns, calls = [], {}
+    for message in messages:
+        if message["role"] == "user":
+            turns.append({"message": message["content"], "events": []})
+            continue
+        events = turns[-1]["events"]
+        if message["role"] == "assistant":
+            if message["content"]:
+                events.append({"type": "text", "text": message["content"]})
+            calls = {call["id"]: call for call in message.get("tool_calls", [])}
+        else:
+            call = calls[message["tool_call_id"]]
+            ok, result = _read_result(message["content"])
+            event = {"id": call["id"], "name": call["function"]["name"]}
+            event["arguments"] = arguments_of(call) or {}
+            events.append({"type": "tool_end", **event, "ok": ok, "result": result})
+    return turns
+
+
+def _read_result(content: str) -> tuple[bool, dict | str]:
+    """A result is JSON, sometimes followed by a note for the model. An error is plain text."""
+    try:
+        return True, json.JSONDecoder().raw_decode(content)[0]
+    except json.JSONDecodeError:
+        return False, content
+
+
 async def answer(
-    user: User, habits: str | None, state: State, text: str, token: str, emit: Emit
+    user: User, cart: CartOut, habits: str | None, state: State, text: str, token: str, emit: Emit
 ) -> None:
     """Answer one message and update `state`. Everything the user sees goes through `emit`."""
     started = datetime.now(INDIA)
-    system = system_prompt(user, text, started, habits)
+    system = system_prompt(user, text, started, cart, habits)
     async with (
         httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}, timeout=30) as http,
         Client(streamable_http_client(settings.mcp_url, http_client=http)) as mcp,
     ):
-        turn = Turn(state, text, user.budget, mcp, emit)
+        turn = Turn(state, text, user, cart, mcp, emit)
         try:
             await turn.run(system)
         except ModelUnavailable:

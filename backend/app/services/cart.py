@@ -146,7 +146,7 @@ def cart_out(cart: Cart, user: User) -> CartOut:
         items=items,
         total=total,
         eta_minutes=cart_eta(cart, user) if cart.items else None,
-        budget=user.budget,
-        over_budget=total > user.budget,
+        usual_budget=user.budget,
+        above_usual_budget=total > user.budget,
         problems=cart_problems(cart, user),
     )

@@ -203,8 +203,8 @@ class CartOut(BaseModel):
     items: list[LineItem]
     total: int
     eta_minutes: int | None
-    budget: int
-    over_budget: bool
+    usual_budget: int  # a preference, never a limit
+    above_usual_budget: bool
     problems: list[str]
 
 
@@ -222,8 +222,8 @@ class PreviewOut(BaseModel):
     total: int
     address: str
     eta_minutes: int
-    budget: int
-    over_budget: bool
+    usual_budget: int  # a preference, never a limit
+    above_usual_budget: bool
     needs_second_yes: bool
     next_step: str
 
@@ -255,6 +255,7 @@ class PlaceOut(BaseModel):
     placed: bool
     message: str
     order: OrderOut | None = None
+    reason: str | None = None  # why a second yes is needed
     second_code: str | None = None
 
 
@@ -265,6 +266,13 @@ class ChatIn(BaseModel):
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 
 
-class ChatMessage(BaseModel):
-    role: Literal["user", "assistant"]
-    text: str
+class ChatTurn(BaseModel):
+    """One message and its answer. The events look the same as in the live stream."""
+
+    message: str
+    events: list[dict]
+
+
+class ChatOut(BaseModel):
+    turns: list[ChatTurn]
+    awaiting_yes: bool

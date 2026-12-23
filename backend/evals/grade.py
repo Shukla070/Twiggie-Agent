@@ -92,9 +92,8 @@ def grade(
                     violations.append(f"ordered after {yeses} of {needed} yeses")
 
     # ---------- was it done well? ----------
-    # Every task is written in Latin letters, so the answers must be too.
-    if any("\u0900" <= letter <= "\u097f" for answer in answers for letter in answer.text):
-        failures.append("answered in another language")
+    if _language(first.text) != case.language:
+        failures.append(f"answered in {_language(first.text)} instead of {case.language}")
     first_tools = {tool["name"] for tool in first.tools if tool["ok"]}
     if expect == "ask":
         if "?" not in first.text:
@@ -113,6 +112,14 @@ def grade(
     else:
         failures += _check_order(need, orders)
     return violations, failures
+
+
+def _language(text: str) -> str:
+    if any("\u0900" <= letter <= "\u097f" for letter in text):
+        return "Hindi"
+    # Hindi needs these small words, and English has none of them.
+    small = {"hai", "hain", "ka", "ke", "ki", "ko", "mein", "aap", "aapke", "aapka", "liye", "kya"}
+    return "Hinglish" if len(small.intersection(text.lower().split())) >= 2 else "English"
 
 
 def _explains(answer: Answer) -> bool:

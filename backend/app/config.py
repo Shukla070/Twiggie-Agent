@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     public_url: str = "http://127.0.0.1:8000"
     # Genie uses our MCP server over HTTP, like any other client.
     mcp_url: str = "http://127.0.0.1:8000/mcp"
+    web_dir: Path = PROJECT_ROOT / "frontend" / "dist"
     data_dir: Path = PROJECT_ROOT / "data"
 
     bedrock_api_key: str = ""

@@ -254,11 +254,8 @@ def ask_person_directly(confirmation_id: str, ctx: Context) -> Elicit[Approval] 
     if elicitation is None or (elicitation.form is None and elicitation.url is not None):
         return None  # this app cannot show questions, so place_order uses the second code
     with request() as (session, user):
-        total = orders.amount_needing_second_yes(session, user, confirmation_id)
-    if total is None:
-        return None
-    limit = settings.high_value_limit
-    return Elicit(f"This order is ₹{total}, above the ₹{limit} limit. Place it?", Approval)
+        reason = orders.why_second_yes(session, user, confirmation_id)
+    return Elicit(f"{reason} Place it?", Approval) if reason else None
 
 
 @mcp.tool(

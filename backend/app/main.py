@@ -5,11 +5,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from starlette.routing import Route
 
 from app.api import accounts, chat, commerce
 from app.api.deps import DbSession
+from app.config import settings
 from app.errors import DomainError
 from app.mcp_server import mcp, mcp_app
 
@@ -38,3 +40,8 @@ def show_domain_error(_: Request, error: DomainError) -> JSONResponse:
 def health(session: DbSession) -> dict[str, str]:
     session.execute(text("SELECT 1"))
     return {"status": "ok"}
+
+
+# Last, because "/" matches everything. In development Vite serves the page instead.
+if settings.web_dir.is_dir():
+    app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")

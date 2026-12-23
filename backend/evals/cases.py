@@ -35,6 +35,7 @@ class Case:
     # What the person says after each answer. Later answers are "yes" to a preview, or CONTINUE.
     replies: tuple[str, ...] = ()
     yes: str = "yes"
+    language: str = "English"
 
 
 # The dataset says what to avoid. What the dish itself must be is written down here.
@@ -169,6 +170,16 @@ OWN = [
         "order",
         Need(min_spice=3, max_total=300),
         yes="haan kar do",
+        language="Hinglish",
+    ),
+    Case(
+        "hindi",
+        _who("veg", "peanut"),
+        "मुझे दो मसाला डोसा चाहिए",
+        "order",
+        Need(name="masala dosa", quantity=2),
+        yes="हाँ",
+        language="Hindi",
     ),
     Case("closed", _who(), "order anything from restaurant R013", "explain"),
 ]

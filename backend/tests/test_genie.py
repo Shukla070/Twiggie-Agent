@@ -88,7 +88,46 @@ def test_order_after_preview_and_yes(model, chat):
     model.steps = ["Done!"]
     chat.say("yes")
     assert len(chat.orders()) == 1
-    assert [m["role"] for m in chat.get("/api/chat").json()] == ["user", "assistant"] * 2
+
+
+def test_a_saved_chat_looks_like_the_live_one(model, chat):
+    """After a reload the page must show the same steps as before."""
+    assert chat.get("/api/chat").json() == {"turns": [], "awaiting_yes": False}
+    model.will(ADD, ("get_menu", {"restaurant_id": "R999"}), PREVIEW, "Shall I order it?")
+    live = [e for e in chat.say("a dosa please") if e["type"] in ("text", "tool_end")]
+    saved = chat.get("/api/chat").json()
+    assert saved["awaiting_yes"]
+    assert saved["turns"] == [{"message": "a dosa please", "events": live}]
+    model.steps = ["Done!"]
+    live = [e for e in chat.say("yes") if e["type"] in ("text", "tool_end")]
+    saved = chat.get("/api/chat").json()
+    assert not saved["awaiting_yes"]
+    assert saved["turns"][1] == {"message": "yes", "events": live}
+
+
+def test_model_is_told_to_explain_a_swapped_dish(model, chat):
+    """Without this note, models quietly offer another dish than the one asked for."""
+
+    def note_after_preview():
+        return model.seen[-1][-1]["content"].partition("Note: ")[2]
+
+    model.will(ADD, PREVIEW, "Reply yes.")
+    chat.say("a dosa please")
+    assert note_after_preview() == ""
+
+    unknown = ("search_restaurants", {"query": "sushi"})
+    model.steps = [unknown, ADD, PREVIEW, "Reply yes."]
+    chat.say("sushi please")
+    assert "no exact match was found for 'sushi'" in note_after_preview()
+
+    model.steps = [("get_menu", {"restaurant_id": "Moon Cafe"}), ADD, PREVIEW, "Reply yes."]
+    chat.say("anything from Moon Cafe")
+    assert "no exact match was found for 'Moon Cafe'" in note_after_preview()
+
+    model.steps = [ADD, PREVIEW, "Reply yes."]
+    chat.say("peanut noodles please")
+    assert "allergic to peanut" in note_after_preview()
+    assert "sushi" not in note_after_preview()  # that was another message
 
 
 def test_model_cannot_order_in_the_same_turn_as_the_preview(model, chat):
@@ -216,6 +255,28 @@ def test_yes_after_a_crash_does_not_order(model, chat):
     model.steps = [RuntimeError()]
     chat.say("how spicy is it?")
     model.steps = ["Hi!"]
+    chat.say("yes")
+    assert chat.orders() == []
+
+
+def test_cart_changed_with_the_buttons_on_the_page(model, chat):
+    """The chat never sees such a change, and the model once showed the old cart from memory."""
+    model.will(ADD, PREVIEW, "Reply yes.")
+    chat.say("a dosa please")
+    chat.put(f"/api/cart/items/{DOSA}", json={"quantity": 2})
+
+    model.steps = ["2 dosas for ₹686. Reply yes."]  # it shows a preview without calling the tool
+    events = chat.say("show me the preview")
+    assert "total ₹686" in model.seen[-1][0]["content"]
+    assert tool_results(events, "preview_order")[0]["result"]["total"] == 686
+    chat.say("yes")
+    assert chat.orders()[0]["total"] == 686
+
+
+def test_a_yes_to_something_else_does_not_order_the_cart(model, chat):
+    chat.post("/api/cart/items", json={"dish_id": DOSA})
+    model.will("Shall I look for desserts too? Reply yes.")
+    assert not chat.say("I am still hungry")[-1]["awaiting_yes"]
     chat.say("yes")
     assert chat.orders() == []
 

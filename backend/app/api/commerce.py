@@ -1,10 +1,16 @@
 """Restaurants, cart and orders. Thin on purpose: the rules live in app/services."""
 
+import asyncio
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import APIRouter, Query
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
 
 from app.api.deps import CurrentUser, DbSession
+from app.db import SessionLocal
+from app.domain.lifecycle import FINISHED
 from app.schemas import (
     CartItemIn,
     CartOut,
@@ -73,6 +79,31 @@ def list_orders(session: DbSession, user: CurrentUser) -> list[OrderOut]:
 @router.get("/orders/{order_id}")
 def track_order(order_id: str, session: DbSession, user: CurrentUser) -> OrderOut:
     return orders.track(session, user, order_id)
+
+
+@router.get("/orders/{order_id}/events")
+async def follow_order(order_id: str, user: CurrentUser) -> StreamingResponse:
+    """Sends the order as a server-sent event now and after every change, until it is finished."""
+
+    def read() -> OrderOut:
+        with SessionLocal() as session:
+            return orders.track(session, user, order_id)
+
+    order = await run_in_threadpool(read)  # an unknown order is a normal 404, not a broken stream
+
+    async def changes() -> AsyncIterator[str]:
+        latest = order
+        yield f"data: {latest.model_dump_json()}\n\n"
+        while latest.status not in FINISHED:
+            await asyncio.sleep(1)
+            now = await run_in_threadpool(read)
+            if now.status != latest.status:
+                yield f"data: {now.model_dump_json()}\n\n"
+            latest = now
+
+    return StreamingResponse(
+        changes(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
+    )
 
 
 @router.post("/orders/{order_id}/cancel")

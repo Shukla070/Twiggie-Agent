@@ -58,13 +58,13 @@ def preview(
     )
     session.add(confirmation)
 
-    over_budget = total > user.budget
-    second_yes = _needs_second_yes(session, user, total, now)
+    above_usual = total > user.budget
+    second_yes = _why_second_yes(session, user, total, now)
     next_step = "Show the items, total, address and delivery time to the user and wait for a yes."
-    if over_budget:
+    if above_usual:
         next_step += f" Tell them this is above their usual budget of ₹{user.budget}."
     if second_yes:
-        next_step += f" Orders above ₹{settings.high_value_limit} need a second yes."
+        next_step += f" {second_yes} So a second yes will be needed."
     return PreviewOut(
         confirmation_id=confirmation.id,
         expires_at=confirmation.expires_at,
@@ -73,9 +73,9 @@ def preview(
         total=total,
         address=user.address,
         eta_minutes=cart_eta(cart, user),
-        budget=user.budget,
-        over_budget=over_budget,
-        needs_second_yes=second_yes,
+        usual_budget=user.budget,
+        above_usual_budget=above_usual,
+        needs_second_yes=second_yes is not None,
         next_step=next_step,
     )
 
@@ -93,8 +93,11 @@ def _fingerprint(cart: Cart, user: User) -> str:
     return hashlib.sha256(json.dumps([shown, user.address]).encode()).hexdigest()
 
 
-def _needs_second_yes(session: Session, user: User, total: int, now: datetime) -> bool:
-    """Count recent orders too, so one large order cannot be split into small ones."""
+def _why_second_yes(session: Session, user: User, total: int, now: datetime) -> str | None:
+    """The reason to ask once more, or None if one yes is enough.
+
+    Recent orders count too, so one large order cannot be split into small ones.
+    """
     recent = session.scalar(
         select(func.coalesce(func.sum(Order.total), 0)).where(
             Order.user_id == user.id,
@@ -102,22 +105,29 @@ def _needs_second_yes(session: Session, user: User, total: int, now: datetime) -
             Order.placed_at > now - settings.high_value_window,
         )
     )
-    return total + recent > settings.high_value_limit
+    limit = settings.high_value_limit
+    if total > limit:
+        return f"This order is ₹{total}, above ₹{limit}."
+    if total + recent > limit:
+        minutes = int(settings.high_value_window.total_seconds() // 60)
+        return (
+            f"This order is ₹{total}. With the orders of the last {minutes} minutes that makes "
+            f"₹{total + recent}, above ₹{limit}."
+        )
+    return None
 
 
-def amount_needing_second_yes(
+def why_second_yes(
     session: Session, user: User, confirmation_id: str, now: datetime | None = None
-) -> int | None:
-    """The total of a confirmation that still needs a second yes, or None if it does not."""
+) -> str | None:
+    """Why this confirmation still needs a second yes, or None if it does not."""
     now = now or _now()
     confirmation = _find_confirmation(session, user, confirmation_id)
     if confirmation is None or confirmation.expires_at <= now:
         return None
     if session.scalar(select(Order.id).where(Order.confirmation_id == confirmation.id)):
         return None
-    if not _needs_second_yes(session, user, confirmation.total, now):
-        return None
-    return confirmation.total
+    return _why_second_yes(session, user, confirmation.total, now)
 
 
 # ---------- place ----------
@@ -172,17 +182,18 @@ def place(
             "cart_changed", "The cart or address changed after the preview. Preview it again."
         )
 
-    if not approved_by_human and _needs_second_yes(session, user, confirmation.total, now):
+    reason = _why_second_yes(session, user, confirmation.total, now)
+    if reason and not approved_by_human:
         if not second_code:  # agents often send "" when they mean nothing
             confirmation.second_code = new_token("yes")
             return PlaceOut(
                 placed=False,
                 message=(
-                    f"NOT placed. This order is ₹{confirmation.total}, and spending above "
-                    f"₹{settings.high_value_limit} needs a second yes. Ask the user to confirm "
-                    "this amount. Only after they say yes, call place_order again with the same "
-                    "confirmation_id and this second_code."
+                    f"NOT placed. {reason} That needs a second yes. Ask the user to "
+                    "confirm this amount. Only after they say yes, call place_order again with "
+                    "the same confirmation_id and this second_code."
                 ),
+                reason=reason,
                 second_code=confirmation.second_code,
             )
         expected = confirmation.second_code

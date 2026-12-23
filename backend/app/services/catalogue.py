@@ -71,7 +71,11 @@ def _words(text: str) -> set[str]:
 
 
 # Words agents add to a query that are not part of any dish name. Spice has its own filter.
-FILLER = _words("a an some something any food dish meal spicy mild good best cheap vegetarian")
+# "vegan" must not be here: ignoring it would offer dishes with dairy as if they were vegan.
+FILLER = _words(
+    "a an some something any food dish meal spicy mild good best cheap vegetarian "
+    "breakfast brunch lunch dinner snack tiffin light filling tasty quick for the"
+)
 
 
 def _text_matches(restaurants: list[Restaurant], query: str) -> tuple[list[Dish], bool]:
@@ -196,7 +200,10 @@ def _explain(candidates: int, matched: int, removed: Counter[str], city: str) ->
     """Tell the agent why results are missing, so it can offer an honest alternative."""
     if not candidates:
         return f"Nothing in {city} matches that name or cuisine."
-    text = f"{matched} of {candidates} matching dishes fit." if matched else "No dish fits."
+    text = "No dish fits."
+    if matched:
+        # Agents saw "allergens: dairy" and refused dishes to people who can eat dairy.
+        text = f"{matched} of {candidates} matching dishes fit. All of them are safe for this user."
     if removed:
         parts = ", ".join(f"{count} {reason}" for reason, count in removed.most_common())
         text += f" Removed: {parts}."
