@@ -1,0 +1,96 @@
+@import "tailwindcss";
+@import "@fontsource-variable/anek-latin/wdth.css";
+@import "@fontsource-variable/anek-devanagari";
+@import "@fontsource/dm-mono/400.css";
+@import "@fontsource/dm-mono/500.css";
+
+@theme {
+  --font-sans: "Anek Latin Variable", "Anek Devanagari Variable", system-ui, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, monospace;
+
+  --color-counter: #eef2ec; /* page */
+  --color-ticket: #ffffff; /* paper on the page */
+  --color-ink: #15231b;
+  --color-soft: #55665b; /* secondary text */
+  --color-line: #d3dcd2;
+  --color-leaf: #1d5c3b; /* actions, veg */
+  --color-leaf-pale: #dcebdd;
+  --color-haldi: #f6b51e; /* the yes button, and nothing else that competes with it */
+  --color-haldi-pale: #fdecc0;
+  --color-mirch: #b3261a; /* problems, non-veg */
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-counter text-ink font-sans text-[17px] leading-relaxed antialiased;
+  }
+  button {
+    @apply cursor-pointer disabled:cursor-default;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line) transparent;
+  }
+  :focus-visible {
+    @apply outline-leaf outline-2 outline-offset-2;
+  }
+  dialog::backdrop {
+    background: rgb(21 35 27 / 0.45);
+  }
+}
+
+@utility field {
+  @apply border-line bg-ticket w-full rounded-md border px-3 py-2 text-base;
+}
+@utility btn {
+  @apply bg-leaf inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 font-semibold text-white hover:bg-[#174a2f] disabled:opacity-50;
+}
+@utility btn-quiet {
+  @apply border-line bg-ticket hover:border-soft inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-4 font-semibold disabled:opacity-50;
+}
+@utility btn-yes {
+  @apply bg-haldi text-ink inline-flex min-h-11 items-center justify-center rounded-md px-5 font-bold hover:bg-[#e9a70c] disabled:opacity-50;
+}
+
+/* A paper ticket: torn at the bottom, like one from a kitchen printer. */
+@utility ticket {
+  --tooth: 7px;
+  background: var(--color-ticket);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.55;
+  padding: 18px 18px calc(18px + var(--tooth));
+  mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth) + 1px) no-repeat,
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom /
+      calc(2 * var(--tooth)) var(--tooth) repeat-x;
+}
+@utility dashes {
+  border-top: 1.5px dashed var(--color-line);
+}
+
+@keyframes print {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@utility prints {
+  animation: print 0.45s steps(9);
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

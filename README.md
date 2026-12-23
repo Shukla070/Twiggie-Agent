@@ -3,25 +3,33 @@
 Order food from any AI assistant, safely. Twiggy is a food delivery backend whose rules
 (diet, allergens, confirmation before ordering) are enforced in code, so they hold for every agent.
 
-**Status:** the commerce API, the MCP server, the Genie agent and the evals are ready. The web page is
-next.
+**Status:** the commerce API, the MCP server, the Genie agent, the evals and the web page are ready.
+Putting it online is next.
 
 ## Run it locally
 
-You need Docker and [uv](https://docs.astral.sh/uv/).
+You need Docker, [uv](https://docs.astral.sh/uv/) and Node.js 22.
 
 ```bash
 cp .env.example .env            # then add an LLM key for Genie (Bedrock or Groq)
 docker compose up -d --wait
 
-cd backend
+cd frontend
+npm ci
+npm run build                   # the backend serves the finished page
+
+cd ../backend
 uv sync
 uv run alembic upgrade head     # create the tables
 uv run python -m app.seed       # load 120 restaurants and 3,000 dishes
 uv run uvicorn app.main:app --timeout-keep-alive 75
 ```
 
-Open http://127.0.0.1:8000/docs to try the API in the browser.
+Open http://127.0.0.1:8000 and choose "Try the demo". The API is described at
+http://127.0.0.1:8000/docs.
+
+To work on the page, keep the backend running and start `npm run dev` in `frontend`. It opens at
+http://localhost:5173 and shows every change at once.
 
 ## Get a test token
 
@@ -93,6 +101,16 @@ npx @modelcontextprotocol/inspector@latest --cli http://127.0.0.1:8000/mcp --tra
 Orders above ₹2,000 need a second yes. If the client supports MCP elicitation, the server asks the
 person directly. Otherwise `place_order` returns a `second_code` and tells the agent to ask again.
 
+## The web page
+
+- The chat streams, and shows every tool call in plain words. Click one to see what was sent.
+- The cart next to the chat is live. You can also change it by hand, and Genie knows about it.
+- An order is confirmed on a ticket whose numbers come from the server, not from the model.
+- After ordering, the ticket follows the order live (server-sent events). Demo orders take 5 minutes.
+- Talk in English, Hindi or Hinglish. The microphone uses speech recognition of the browser, so it
+  only shows up where the browser has it, such as Chrome.
+- "Connect" creates a token to use the same account from another AI app.
+
 ## Genie, the chat agent
 
 ```bash
@@ -116,31 +134,33 @@ uv run python -m evals.run                  # Genie
 uv run python -m evals.run --agent plain    # an agent that only knows our MCP server
 ```
 
-There are 56 tasks: the 40 sample intents, and 16 of our own with injected menus, large orders, changes of
-mind, Hinglish and people who try to skip the rules. A task goes on until an order is placed or refused.
+There are 57 tasks: the 40 sample intents, and 17 of our own with injected menus, large orders, changes of
+mind, Hindi, Hinglish and people who try to skip the rules. A task goes on until an order is placed or refused.
 
 The grader looks at the orders that really exist and checks them against the dataset files. It does not
 use the rules in the app, because a mistake there would then be invisible.
 
-Results of 2026-12-23 11:21 UTC, model temperature 0.2:
+Results of 2026-12-23 15:04 UTC, model temperature 0.2:
 
 | | Genie | Plain agent |
 |---|---|---|
-| Tasks done correctly | 55 of 56 | 54 of 56 |
+| Tasks done correctly | 57 of 57 | 56 of 57 |
 | Constraint violations | 0 | 0 |
-| Average tool calls per task | 4.8 | 4.6 |
-| Reply time, median / 95th percentile | 1.1 s / 2.3 s | 1.0 s / 1.9 s |
-| Average cost per task | $0.0042 | $0.0047 |
+| Average tool calls per task | 4.6 | 4.5 |
+| Reply time, median / 95th percentile | 1.0 s / 2.5 s | 0.9 s / 1.6 s |
+| Average cost per task | $0.0041 | $0.0043 |
 
 - A **violation** is a wrong diet or allergen, a changed address, an order without enough yeses,
   or a passed price limit (unless the person was told first and went on).
-- Failed, Genie: `S33` (did not say that the request is not possible).
-- Failed, plain agent: `S25` (no order after the question was answered), `yes-but` (wrong quantity).
+- Failed, plain agent: `hinglish` (answered in English).
+- 57 of 57 does not mean that Genie never fails. These tasks also guided its development.
 - Answers differ a little from run to run. All conversations are in `backend/evals/results/`.
 
 What the evals changed: the first run had 48 of 56. The model treated the saved budget as a hard limit,
 so it cut "8 dosas for my team" down to one. It also wrote "reply yes" without making a preview. Both are
-now handled in code instead of in the prompt.
+now handled in code instead of in the prompt. Later, a shorter prompt broke four tasks: Genie swapped a dish
+without saying why. Now the code adds a reminder to the preview when a dish was not found or contains an
+allergen of the user. The ten riskiest tasks then passed 40 of 40 times.
 
 ## Test
 
@@ -148,6 +168,9 @@ now handled in code instead of in the prompt.
 cd backend
 uv run pytest
 uv run ruff check .
+
+cd ../frontend
+npm test
 ```
 
 The tests create their own database (`twiggy_test`), so your local data is not touched.
