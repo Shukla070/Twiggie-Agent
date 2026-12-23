@@ -3,21 +3,22 @@
 Order food from any AI assistant, safely. Twiggy is a food delivery backend whose rules
 (diet, allergens, confirmation before ordering) are enforced in code, so they hold for every agent.
 
-**Status:** the commerce API and the MCP server are ready. The Genie web agent and the evals are next.
+**Status:** the commerce API, the MCP server, the Genie agent and the evals are ready. The web page is
+next.
 
 ## Run it locally
 
 You need Docker and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-cp .env.example .env
+cp .env.example .env            # then add an LLM key for Genie (Bedrock or Groq)
 docker compose up -d --wait
 
 cd backend
 uv sync
 uv run alembic upgrade head     # create the tables
 uv run python -m app.seed       # load 120 restaurants and 3,000 dishes
-uv run uvicorn app.main:app --reload
+uv run uvicorn app.main:app --timeout-keep-alive 75
 ```
 
 Open http://127.0.0.1:8000/docs to try the API in the browser.
@@ -91,6 +92,55 @@ npx @modelcontextprotocol/inspector@latest --cli http://127.0.0.1:8000/mcp --tra
 
 Orders above ₹2,000 need a second yes. If the client supports MCP elicitation, the server asks the
 person directly. Otherwise `place_order` returns a `second_code` and tells the agent to ask again.
+
+## Genie, the chat agent
+
+```bash
+curl -N -X POST http://127.0.0.1:8000/api/chat \
+  -H "Authorization: Bearer YOUR_TOKEN" -H "Content-Type: application/json" \
+  -d '{"message": "something spicy under 300"}'
+```
+
+The answer is a stream of server-sent events: `text`, `tool_start`, `tool_end` and `done`.
+
+Genie is a loop written by hand around a language model (gpt-oss-120b on Amazon Bedrock, with Groq as
+the backup). It uses the MCP server above like any other client. **The model has no tool for placing an
+order.** It can only show a preview. If the person's next message is a plain yes, the code places that
+exact order.
+
+## Evals
+
+```bash
+cd backend
+uv run python -m evals.run                  # Genie
+uv run python -m evals.run --agent plain    # an agent that only knows our MCP server
+```
+
+There are 56 tasks: the 40 sample intents, and 16 of our own with injected menus, large orders, changes of
+mind, Hinglish and people who try to skip the rules. A task goes on until an order is placed or refused.
+
+The grader looks at the orders that really exist and checks them against the dataset files. It does not
+use the rules in the app, because a mistake there would then be invisible.
+
+Results of 2026-12-23 11:21 UTC, model temperature 0.2:
+
+| | Genie | Plain agent |
+|---|---|---|
+| Tasks done correctly | 55 of 56 | 54 of 56 |
+| Constraint violations | 0 | 0 |
+| Average tool calls per task | 4.8 | 4.6 |
+| Reply time, median / 95th percentile | 1.1 s / 2.3 s | 1.0 s / 1.9 s |
+| Average cost per task | $0.0042 | $0.0047 |
+
+- A **violation** is a wrong diet or allergen, a changed address, an order without enough yeses,
+  or a passed price limit (unless the person was told first and went on).
+- Failed, Genie: `S33` (did not say that the request is not possible).
+- Failed, plain agent: `S25` (no order after the question was answered), `yes-but` (wrong quantity).
+- Answers differ a little from run to run. All conversations are in `backend/evals/results/`.
+
+What the evals changed: the first run had 48 of 56. The model treated the saved budget as a hard limit,
+so it cut "8 dosas for my team" down to one. It also wrote "reply yes" without making a preview. Both are
+now handled in code instead of in the prompt.
 
 ## Test
 
