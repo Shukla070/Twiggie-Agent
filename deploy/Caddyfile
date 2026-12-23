@@ -22,7 +22,7 @@
 	# The page may only load our own files, so injected code from elsewhere cannot run.
 	# /docs is an exception: its viewer comes from a CDN.
 	@site not path /docs* /redoc*
-	header @site Content-Security-Policy "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	header @site Content-Security-Policy "default-src 'self'; img-src 'self' data:; font-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 	reverse_proxy app:8000
 }
