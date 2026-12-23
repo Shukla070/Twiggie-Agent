@@ -120,3 +120,10 @@ def test_eval_token_works_without_a_budget(browser):
 def test_eval_token_refuses_values_it_does_not_understand(browser, change):
     body = {"diet": "veg", "allergens": [], "city": "Delhi"} | change
     assert browser.post("/api/eval/token", json=body).status_code == 422
+
+
+@pytest.mark.parametrize("diet", [["veg", "jain"], [], {}, 5, None, "keto"])
+def test_eval_token_explains_a_bad_diet(browser, diet):
+    response = browser.post("/api/eval/token", json={"diet": diet, "city": "Pune"})
+    assert response.status_code == 422
+    assert "jain" in response.text

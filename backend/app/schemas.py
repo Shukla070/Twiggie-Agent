@@ -11,6 +11,7 @@ from pydantic import (
     EmailStr,
     Field,
     StringConstraints,
+    WithJsonSchema,
     model_validator,
 )
 
@@ -19,7 +20,12 @@ from app.domain.cities import parse_city
 from app.domain.lifecycle import OrderStatus
 from app.domain.rules import Diet, parse_allergens, parse_diet
 
-DietField = Annotated[Diet, BeforeValidator(parse_diet)]
+# The schema lists the values in place. Agents often miss them behind a "$ref".
+DietField = Annotated[
+    Diet,
+    BeforeValidator(parse_diet),
+    WithJsonSchema({"type": "string", "enum": [diet.value for diet in Diet]}),
+]
 AllergensField = Annotated[list[str], AfterValidator(parse_allergens)]
 CityField = Annotated[str, AfterValidator(parse_city)]
 BudgetField = Annotated[int, Field(gt=0, le=100_000)]
@@ -157,6 +163,7 @@ class SearchHit(BaseModel):
 class SearchOut(BaseModel):
     results: list[SearchHit]
     restaurants_found: int
+    exact_match: bool
     message: str
     blocked_examples: list[BlockedDish]
 

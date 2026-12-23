@@ -70,27 +70,43 @@ def _words(text: str) -> set[str]:
     return {word.removesuffix("s") for word in re.findall(r"[a-z0-9]+", text.lower())}
 
 
-def _text_matches(restaurants: list[Restaurant], query: str) -> list[Dish]:
-    """Find dishes for a query, trying the most specific meaning first.
+# Words agents add to a query that are not part of any dish name. Spice has its own filter.
+FILLER = _words("a an some something any food dish meal spicy mild good best cheap vegetarian")
+
+
+def _text_matches(restaurants: list[Restaurant], query: str) -> tuple[list[Dish], bool]:
+    """Find dishes for a query, and say if they match it fully or are only similar.
+
+    The most specific meaning is tried first.
 
     Order matters: 'dosa' must find dosas, not every dish at 'Dosa Junction', which in this
     dataset is a dessert shop.
     """
-    wanted = _words(query)
-    exact = [r for r in restaurants if wanted == _words(r.name) or query.strip().upper() == r.id]
-    if exact:
-        return [dish for r in exact for dish in r.dishes]
+    wanted = _words(query) - FILLER
+    if not wanted:
+        return [dish for r in restaurants for dish in r.dishes], True
 
-    by_dish = [
-        dish
+    exact = [
+        r for r in restaurants if _words(query) == _words(r.name) or query.strip().upper() == r.id
+    ]
+    if exact:
+        return [dish for r in exact for dish in r.dishes], True
+
+    overlap = {
+        dish: len(wanted & _words(f"{dish.name} {r.cuisine}"))
         for r in restaurants
         for dish in r.dishes
-        if wanted <= _words(f"{dish.name} {r.cuisine}")
-    ]
-    if by_dish:
-        return by_dish
+    }
+    best = max(overlap.values(), default=0)
+    if best == len(wanted):
+        return [dish for dish, count in overlap.items() if count == best], True
 
-    return [dish for r in restaurants if wanted <= _words(r.name) for dish in r.dishes]
+    by_restaurant = [dish for r in restaurants if wanted <= _words(r.name) for dish in r.dishes]
+    if by_restaurant:
+        return by_restaurant, True
+
+    # Nothing has every word. "Paneer biryani" where there is none finds paneer and biryani dishes.
+    return [dish for dish, count in overlap.items() if count == best > 0], False
 
 
 # ---------- public functions ----------
@@ -111,10 +127,7 @@ def search(session: Session, user: User, filters: SearchFilters) -> SearchOut:
         cuisine = _words(filters.cuisine)
         restaurants = [r for r in restaurants if cuisine <= _words(r.cuisine)]
 
-    if filters.query and _words(filters.query):
-        candidates = _text_matches(restaurants, filters.query)
-    else:
-        candidates = [dish for r in restaurants for dish in r.dishes]
+    candidates, exact_match = _text_matches(restaurants, filters.query or "")
 
     diner = diner_of(user).tightened(filters.diet, filters.avoid_allergens)
     km = {r.id: distance_to(user, r) for r in restaurants}
@@ -167,10 +180,14 @@ def search(session: Session, user: User, filters: SearchFilters) -> SearchOut:
     else:
         hits.sort(key=lambda h: dish_key(h.top_dishes[0]))
 
+    message = _explain(len(candidates), sum(map(len, matches.values())), removed, user.city)
+    if candidates and not exact_match:
+        message = f"No exact match for '{filters.query}', only similar dishes. {message}"
     return SearchOut(
         results=hits[: filters.limit],
         restaurants_found=len(hits),
-        message=_explain(len(candidates), sum(map(len, matches.values())), removed, user.city),
+        exact_match=exact_match and bool(candidates),
+        message=message,
         blocked_examples=list(blocked.values())[:BLOCKED_EXAMPLES],
     )
 

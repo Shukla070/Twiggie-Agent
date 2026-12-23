@@ -70,8 +70,11 @@ def _slug(text: str) -> str:
     return text.strip().lower().replace("-", "_").replace(" ", "_")
 
 
-def parse_diet(text: str) -> Diet:
-    slug = _slug(text)
+def parse_diet(text: object) -> Diet:
+    """Read a diet from outside, such as "Vegetarian". Agents sometimes send ["veg"]."""
+    if isinstance(text, list) and len(text) == 1:
+        text = text[0]
+    slug = _slug(str(text))
     if slug in DIET_ALIASES:
         return DIET_ALIASES[slug]
     try:

@@ -60,6 +60,19 @@ def test_dish_name_wins_over_restaurant_name(new_client):
     assert all("Dosa" in dish["name"] for dish in dishes)
 
 
+def test_similar_dishes_when_there_is_no_exact_match(new_client):
+    """Pune has paneer dishes but no paneer biryani."""
+    result = search(new_client("veg", city="Pune"), query="paneer biryanis", limit=20)
+    assert not result["exact_match"]
+    assert "No exact match" in result["message"]
+    assert all("Paneer" in dish["name"] for dish in dishes_in(result))
+
+
+def test_words_that_are_not_dish_names_are_ignored(new_client):
+    client = new_client("veg")
+    assert search(client, query="spicy paneer food") == search(client, query="paneer")
+
+
 def test_restaurant_can_be_found_by_full_name(new_client):
     result = search(new_client(), query="Dosa Junction 7")
     assert [hit["restaurant"]["id"] for hit in result["results"]] == ["R007"]
