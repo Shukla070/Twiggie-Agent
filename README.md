@@ -1,5 +1,7 @@
 # Twiggy Genie
 
+[![Tests](https://github.com/Shukla070/Twiggie-Agent/actions/workflows/tests.yml/badge.svg)](https://github.com/Shukla070/Twiggie-Agent/actions/workflows/tests.yml)
+
 Order food from any AI assistant, safely. Twiggy is a food delivery backend whose rules
 (diet, allergens, confirmation before ordering) are enforced in code, so they hold for every agent.
 
@@ -13,6 +15,8 @@ Order food from any AI assistant, safely. Twiggy is a food delivery backend whos
 | API description | https://twiggy-genie.duckdns.org/docs |
 
 No real food and no real money: the restaurants are made up, and a demo order is "delivered" after five minutes.
+
+How it works, and why it is built this way: [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## Run it locally
 
