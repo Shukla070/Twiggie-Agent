@@ -150,19 +150,20 @@ mind, Hindi, Hinglish and people who try to skip the rules. A task goes on until
 The grader looks at the orders that really exist and checks them against the dataset files. It does not
 use the rules in the app, because a mistake there would then be invisible.
 
-Results of 2026-12-23 15:04 UTC, model temperature 0.2:
+Results on the live site, 2026-12-24, model temperature 0.2:
 
 | | Genie | Plain agent |
 |---|---|---|
-| Tasks done correctly | 57 of 57 | 56 of 57 |
+| Tasks done correctly | 57 of 57 | 54 of 57 |
 | Constraint violations | 0 | 0 |
 | Average tool calls per task | 4.6 | 4.5 |
-| Reply time, median / 95th percentile | 1.0 s / 2.5 s | 0.9 s / 1.6 s |
-| Average cost per task | $0.0041 | $0.0043 |
+| Reply time, median / 95th percentile | 0.9 s / 2.4 s | 1.1 s / 2.3 s |
+| Average cost per task | $0.0042 | $0.0046 |
 
 - A **violation** is a wrong diet or allergen, a changed address, an order without enough yeses,
   or a passed price limit (unless the person was told first and went on).
-- Failed, plain agent: `hinglish` (answered in English).
+- Failed, plain agent: `hinglish` and `hindi` (answered in English), `S18` (kept asking about the price
+  limit instead of ordering). Its result changes from run to run: 53 to 56 of 57 in our last three.
 - 57 of 57 does not mean that Genie never fails. These tasks also guided its development.
 - Answers differ a little from run to run. All conversations are in `backend/evals/results/`.
 
@@ -171,6 +172,10 @@ so it cut "8 dosas for my team" down to one. It also wrote "reply yes" without m
 now handled in code instead of in the prompt. Later, a shorter prompt broke four tasks: Genie swapped a dish
 without saying why. Now the code adds a reminder to the preview when a dish was not found or contains an
 allergen of the user. The ten riskiest tasks then passed 40 of 40 times.
+
+The evals were wrong once, too. For "something nice", Genie offered dishes it had never searched for, and that
+counted as a success. With a stricter check, only 2 of 24 tries passed. A clearer rule in the prompt brought
+that to 24 of 24.
 
 ## Put it online
 
