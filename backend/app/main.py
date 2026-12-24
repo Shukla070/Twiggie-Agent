@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from starlette.routing import Route
 
-from app.api import accounts, chat, commerce
+from app.api import accounts, chat, commerce, groups
 from app.api.deps import DbSession
 from app.config import settings
 from app.errors import DomainError
@@ -27,6 +27,7 @@ app = FastAPI(
 )
 app.include_router(accounts.router)
 app.include_router(commerce.router)
+app.include_router(groups.router)
 app.include_router(chat.router)
 app.router.routes.append(Route("/mcp", endpoint=mcp_app))
 

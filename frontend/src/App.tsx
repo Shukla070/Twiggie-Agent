@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
+import { FriendPage } from "./components/FriendPage";
 import { Genie } from "./components/Genie";
 import { Welcome } from "./components/Welcome";
 import { ApiError, call, type Profile } from "./lib/api";
+import { codeFromLink } from "./lib/group";
 
 export function App() {
+  const code = codeFromLink(location.hash);
+  return code ? <FriendPage code={code} /> : <Home />;
+}
+
+function Home() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "offline">("loading");
 

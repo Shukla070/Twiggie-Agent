@@ -1,19 +1,27 @@
 import { rupees, type LineItem, type Order, type OrderStatus, type Preview } from "../lib/api";
+import { byPerson, type Names } from "../lib/group";
 import { statusText } from "../lib/steps";
 
-function Lines({ items, total }: { items: LineItem[]; total: number }) {
+function Lines({ items, total, names }: { items: LineItem[]; total: number; names: Names }) {
+  const people = byPerson(items, names);
+  const isGroup = people.some((person) => person.number > 0);
   return (
     <>
-      <ul className="mt-2 grid gap-1">
-        {items.map((item) => (
-          <li key={item.dish_id} className="flex justify-between gap-4">
-            <span>
-              {item.quantity} × {item.name}
-            </span>
-            <span>{rupees(item.line_total)}</span>
-          </li>
-        ))}
-      </ul>
+      {people.map(({ number, person, items }) => (
+        <div key={number} className="mt-2">
+          {isGroup && <p className="text-soft break-words">For {number ? person : "you"}</p>}
+          <ul className="grid gap-1">
+            {items.map((item) => (
+              <li key={item.dish_id} className="flex justify-between gap-4">
+                <span>
+                  {item.quantity} × {item.name}
+                </span>
+                <span>{rupees(item.line_total)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
       <div className="dashes mt-3 flex justify-between pt-2 text-base font-medium">
         <span>Total</span>
         <span>{rupees(total)}</span>
@@ -23,7 +31,12 @@ function Lines({ items, total }: { items: LineItem[]; total: number }) {
 }
 
 /** What a yes would order. The numbers come from the server, not from the text of the model. */
-export function PreviewTicket(props: { preview: Preview; active: boolean; onYes: () => void }) {
+export function PreviewTicket(props: {
+  preview: Preview;
+  active: boolean;
+  names: Names;
+  onYes: () => void;
+}) {
   const { preview, active } = props;
   return (
     <section
@@ -31,7 +44,7 @@ export function PreviewTicket(props: { preview: Preview; active: boolean; onYes:
       className={`ticket max-w-md ${active ? "prints" : "text-soft"}`}
     >
       <p className="text-base font-medium">{preview.restaurant_name}</p>
-      <Lines items={preview.items} total={preview.total} />
+      <Lines items={preview.items} total={preview.total} names={props.names} />
       <p className="text-soft mt-1">About {preview.eta_minutes} min</p>
       <p className="text-soft">To: {preview.address}</p>
       {preview.above_usual_budget && (
@@ -72,7 +85,8 @@ const JOURNEY: OrderStatus[] = [
 ];
 
 /** A placed order. It updates by itself while the server pushes new statuses. */
-export function OrderTicket({ order, onCancel }: { order: Order; onCancel: () => void }) {
+export function OrderTicket(props: { order: Order; names: Names; onCancel: () => void }) {
+  const { order, names, onCancel } = props;
   const cancelled = order.status === "CANCELLED";
   const reached = JOURNEY.indexOf(order.status);
   const time = (status: OrderStatus) => {
@@ -85,7 +99,7 @@ export function OrderTicket({ order, onCancel }: { order: Order; onCancel: () =>
         <p className="text-base font-medium">{order.restaurant_name}</p>
         <p className="text-soft">{order.order_id}</p>
       </div>
-      <Lines items={order.items} total={order.total} />
+      <Lines items={order.items} total={order.total} names={names} />
       <p role="status" className={`mt-3 text-base font-medium ${cancelled ? "text-mirch" : ""}`}>
         {statusText[order.status]}
       </p>

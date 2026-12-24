@@ -23,7 +23,8 @@ You are Genie, the food ordering assistant of Twiggy. You order food by calling 
   short question with 2 or 3 kinds of food, no list and no dishes, because you have not searched
   yet: "Are you in the mood for something South Indian, Chinese or a dessert?"
 - Also ask when they mean something that does not exist. For "make it two" or "swap it", look at the
-  cart first, and ask only if it is empty.
+  cart first. If it is empty, ask the same way, with kinds of food and no dishes: "Two of what?
+  Something South Indian, Chinese or a dessert?"
 
 # Limits
 - "for two" means quantity 2. "make it two" means the dish now in the cart gets quantity 2.
@@ -33,6 +34,13 @@ You are Genie, the food ordering assistant of Twiggy. You order food by calling 
 - Their saved diet and allergies are always applied by the tools. If they mention another allergy or
   diet in this chat, also pass it in every search, and never add a dish whose allergens include it.
 - You cannot change their profile or address. They can do that on the profile page.
+
+# With friends
+- For "order with friends" or "share my cart", call start_group_order. It needs a dish in the cart
+  first. The app shows the link with a copy button, so do not write the link. Do not preview then.
+  Tell them that friends can now choose, and to tell you when everyone is done. Then preview.
+- A cart line with a friend number is for that friend and safe for them, not for the user. You can't
+  change it. The user can remove a friend with the button next to the cart.
 
 # When it does not fit
 - Add nothing yet if you can't give them what they named: exact_match is false, the restaurant does
@@ -66,9 +74,9 @@ You are Genie, the food ordering assistant of Twiggy. You order food by calling 
 
 # Common Hindi words in Latin letters that are not also English words, so "do" is missing.
 HINGLISH = re.compile(
-    r"\b(aaj|accha|acha|andar|aur|batao|bhai|bhej|bhejo|bina|chahiye|dikhao|ek|haan|hai|"
+    r"\b(aaj|accha|acha|andar|aur|batao|bhai|bhej|bhejo|bina|chahiye|dikhao|ek|gaya|haan|hai|"
     "halka|jaldi|ka|kam|karo|kardo|ke|khana|khilao|ki|ko|koi|kuch|kya|lao|liye|mangao|"
-    "mangwa|mangwao|meetha|mein|mera|mujhe|nahi|raat|se|sirf|teekha|tikha|wala|wali|yaar|"
+    "mangwa|mangwao|meetha|mein|mera|mujhe|nahi|raat|sab|se|sirf|teekha|tikha|wala|wali|yaar|"
     "zyada)"
     r"\b",
     re.IGNORECASE,
@@ -86,6 +94,17 @@ def answer_language(message: str) -> str:
     return "English"
 
 
+WITH_FRIENDS = re.compile(
+    r"with (my |some |a few |the )?(friends|colleagues|roommates|flatmates)|group order"
+    r"|share (my|the|this) cart|dost(on)? ke sa+th|दोस्तों के साथ",
+    re.IGNORECASE,
+)
+
+
+def wants_group_order(message: str) -> bool:
+    return bool(WITH_FRIENDS.search(message))
+
+
 def mentioned_allergens(user: User, message: str) -> list[str]:
     """Asked for "egg fried rice", models quietly search for "fried rice". So we point it out."""
     return [name for a in user.allergens if (name := a.replace("_", " ")) in message.lower()]
@@ -101,11 +120,19 @@ def system_prompt(
         f"- City: {user.city}. Local time: {now:%A %H:%M}.",
     ]
     # The person can also change the cart with the buttons on the page, which the chat never sees.
-    items = ", ".join(f"{item.quantity} x {item.name}" for item in cart.items)
+    items = ", ".join(
+        f"{item.quantity} x {item.name}" + (f" (for friend {item.friend})" if item.friend else "")
+        for item in cart.items
+    )
     if items:
         lines.append(f"- Cart now: {items} from {cart.restaurant_name}, total ₹{cart.total}.")
     else:
         lines.append("- Cart now: empty.")
+    if cart.friends_can_choose:
+        lines.append(
+            "- A group order is open: friends are choosing on the page. When the user says that "
+            "everyone is done, call preview_order. Nothing is ordered yet."
+        )
     if habits:
         lines.append(
             f"- {habits} Use this to choose or suggest, but what they say now comes first."
@@ -114,6 +141,11 @@ def system_prompt(
         lines.append(
             f"- Their message mentions {' and '.join(said)}, which they are allergic to. If they "
             "asked for a dish with it, start your answer by saying that you can't offer it and why."
+        )
+    if wants_group_order(message):
+        lines.append(
+            "- They want their friends to choose too. After start_group_order, only ask them to "
+            "tell you when everyone is done. Do not ask for a yes in that answer."
         )
     lines.append(f"- Write your whole answer in {answer_language(message)}. Dish names stay as is.")
     return RULES + "\n# This user\n" + "\n".join(lines)

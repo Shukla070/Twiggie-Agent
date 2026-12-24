@@ -18,6 +18,7 @@ DOSA = "D0001"
 TOOLS = {
     *("search_restaurants", "get_menu", "add_to_cart", "view_cart"),
     *("preview_order", "place_order", "track_order", "cancel_order"),
+    *("update_cart_item", "start_group_order"),
 }
 failed = False
 
@@ -54,6 +55,18 @@ async def check_mcp(url: str, http: httpx2.AsyncClient, mode: str) -> None:
         check(f"MCP order ({mode})", not order.is_error)
 
 
+async def check_group(url: str, http: httpx2.AsyncClient, verify: bool) -> None:
+    await http.post("/api/cart/items", json={"dish_id": DOSA})
+    async with Client(streamable_http_client(f"{url}/mcp", http_client=http)) as mcp:
+        link = (await mcp.call_tool("start_group_order", {})).structured_content["link"]
+    check("group link points to this site", link.startswith(f"{url}/#group="))
+    async with httpx2.AsyncClient(base_url=url, verify=verify) as friend:
+        path = f"/api/groups/{link.split('=')[1]}"
+        ravi = {"name": "Ravi", "diet": "nonveg", "allergens": []}
+        joined = await friend.post(f"{path}/join", json=ravi)
+        check("a friend joins without an account", joined.is_success, joined.status_code)
+
+
 async def check_chat(http: httpx2.AsyncClient) -> None:
     started, first, events = time.perf_counter(), None, []
     async with http.stream("POST", "/api/chat", json={"message": "Find me a masala dosa"}) as reply:
@@ -74,6 +87,7 @@ async def main(url: str, verify: bool) -> None:
     async with httpx2.AsyncClient(base_url=url, timeout=60, verify=verify, headers=headers) as http:
         for mode in ("auto", "legacy"):
             await check_mcp(url, http, mode)
+        await check_group(url, http, verify)
         await check_chat(http)
     sys.exit(failed)
 

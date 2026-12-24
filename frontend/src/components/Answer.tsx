@@ -1,6 +1,8 @@
-import type { Order } from "../lib/api";
+import type { HostGroup, Order } from "../lib/api";
 import { needsSecondYes, placedOrderOf, previewOf, stepsOf, type Step, type Turn } from "../lib/chat";
+import { namesIn } from "../lib/group";
 import { describeStep } from "../lib/steps";
+import { ShareLink } from "./GroupBox";
 import { RichText } from "./RichText";
 import { OrderTicket, PreviewTicket, SecondYes } from "./Tickets";
 
@@ -9,15 +11,20 @@ type Props = {
   working: boolean;
   canSayYes: boolean;
   orders: Record<string, Order>;
+  groups: HostGroup[];
+  previewGroup: HostGroup | undefined; // whose friends are in the preview of this turn
   onSay: (text: string) => void;
   onCancelOrder: (id: string) => void;
 };
 
 /** One message of the person and everything Genie did for it. */
-export function Answer({ turn, working, canSayYes, orders, onSay, onCancelOrder }: Props) {
+export function Answer(props: Props) {
+  const { turn, working, canSayYes, orders, groups, previewGroup, onSay, onCancelOrder } = props;
   const preview = previewOf(turn);
   const placed = placedOrderOf(turn);
   const steps = stepsOf(turn);
+  const openGroup = groups.find((group) => !group.order_id);
+  const shared = steps.some((step) => step.name === "start_group_order" && step.ok);
   const waiting = working && turn.blocks.at(-1)?.kind !== "text" && steps.at(-1)?.ok !== null;
   return (
     <li className="grid gap-3">
@@ -33,14 +40,21 @@ export function Answer({ turn, working, canSayYes, orders, onSay, onCancelOrder 
       )}
       {waiting && <p className="text-soft animate-pulse">Thinking...</p>}
       {preview && !working && (
-        <PreviewTicket preview={preview} active={canSayYes} onYes={() => onSay("yes")} />
+        <PreviewTicket
+          preview={preview}
+          active={canSayYes}
+          names={namesIn(previewGroup)}
+          onYes={() => onSay("yes")}
+        />
       )}
+      {shared && openGroup && <ShareLink code={openGroup.code} />}
       {needsSecondYes(turn) && canSayYes && (
         <SecondYes onYes={() => onSay("yes")} onNo={() => onSay("no, don't order it")} />
       )}
       {placed && (
         <OrderTicket
           order={orders[placed.order_id] ?? placed}
+          names={namesIn(groups.find((group) => group.order_id === placed.order_id))}
           onCancel={() => onCancelOrder(placed.order_id)}
         />
       )}

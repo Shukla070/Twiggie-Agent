@@ -88,8 +88,11 @@ def _require_orderable(cart: Cart, user: User) -> None:
 
 
 def _fingerprint(cart: Cart, user: User) -> str:
-    """Changes if anything the user was shown changes: items, quantities, prices or address."""
-    shown = [[item.dish_id, item.quantity, item.dish.price] for item in cart.items]
+    """Changes if anything the user was shown changes: dishes, for whom, prices or address."""
+    shown = sorted(
+        [item.dish_id, item.quantity, item.dish.price, str(item.friend_id or "")]
+        for item in cart.items
+    )
     return hashlib.sha256(json.dumps([shown, user.address]).encode()).hexdigest()
 
 
@@ -215,6 +218,9 @@ def place(
     )
     session.add(order)
     cart.items.clear()
+    if cart.group:  # from now on friends can follow the order, but not change it
+        cart.group.order = order
+        cart.group = None
     session.flush()
     return PlaceOut(placed=True, message="Order placed.", order=order_out(order, now))
 

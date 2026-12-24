@@ -19,17 +19,24 @@ from mcp.client.streamable_http import streamable_http_client
 
 from app.agent.consent import is_yes
 from app.agent.llm import ModelUnavailable, Usage, arguments_of, ask, assistant_message
-from app.agent.prompt import mentioned_allergens, system_prompt
+from app.agent.prompt import mentioned_allergens, system_prompt, wants_group_order
 from app.config import settings
 from app.models import User
 from app.schemas import CartOut
 
 INDIA = ZoneInfo("Asia/Kolkata")
+STUCK = "Sorry, I got stuck there. Your cart shows what I have so far. What should I change?"
 MAX_STEPS = 10  # model calls per message, so a confused model cannot run forever
 TURNS_TO_REMEMBER = 12
 TURNS_WITH_FULL_RESULTS = 2
 CART_CHANGES = ("add_to_cart", "update_cart_item")
 ASKS_FOR_YES = re.compile("yes|haan|हाँ|हां", re.IGNORECASE)
+SAYS_IT_IS_ORDERED = re.compile(
+    r"order(ed)?( is| has been| was|['’]s)?( now| all| also)? (confirmed|placed|on (its|the) way)"
+    r"|(order|confirm|place)\w* ho (gaya|chuka)|ऑर्डर (कन्फर्म |प्लेस )?हो (गया|चुका)",
+    re.IGNORECASE,
+)
+CORRECTION = "\n\nSorry, that was wrong: **nothing is ordered yet**. This still needs your yes."
 
 Emit = Callable[[dict], None]
 
@@ -56,6 +63,8 @@ class Turn:
     usage: Usage = field(default_factory=Usage)
     new_preview: dict | None = None
     cart_changed: bool = False  # since the last preview
+    preview_lapsed: bool = False  # there was one, but this message is not a yes to it
+    placed: bool = False  # an order, in this turn
     not_found: list[str] = field(default_factory=list)  # dishes and restaurants that do not exist
 
     async def run(self, system: str) -> None:
@@ -78,6 +87,8 @@ class Turn:
         preview, self.state.preview = self.state.preview, None
         if preview and is_yes(self.text):
             await self._order_what_was_shown(preview)
+        elif preview:
+            self.preview_lapsed = True
 
         for step in range(1, MAX_STEPS + 1):
             reply = await ask(
@@ -92,7 +103,14 @@ class Turn:
             results = [await self._run_tool(call) for call in calls]
             messages.extend([reply, *results])
             if not calls:
-                if self._shows_a_preview(reply["content"]):
+                if not reply["content"].strip():  # seen after many failed steps
+                    reply["content"] = STUCK
+                    self.emit({"type": "text", "text": STUCK})
+                if self._claims_a_false_order(reply["content"]):
+                    reply["content"] += CORRECTION
+                    self.emit({"type": "text", "text": CORRECTION})
+                    await self._make_the_preview_real()
+                elif self._shows_a_preview(reply["content"]):
                     await self._make_the_preview_real()
                 break
 
@@ -119,15 +137,25 @@ class Turn:
             if not ok and "[restaurant_not_found]" in result:
                 self.not_found.append(str(arguments.get("restaurant_id")))
             if ok and name == "preview_order":
-                self.new_preview = {"confirmation_id": result["confirmation_id"]}
+                # The model does not need it, and once showed it to a user as the order id.
+                self.new_preview = {"confirmation_id": result.pop("confirmation_id")}
                 self.cart_changed = False
+            if ok and name == "start_group_order":
+                # The page shows it. A model could copy the long code wrong.
+                del result["link"]
+                result["message"] = (
+                    "The link with a copy button is already below your answer, so do not write it "
+                    "or a placeholder. Ask the user to tell you when everyone has chosen."
+                )
 
         self.emit({"type": "tool_end", **event, "ok": ok, "result": result})
         message = self._tool_message(call["id"], result)
         if ok and name in CART_CHANGES:
             self.cart_changed = True
             message["content"] += (
-                "\nThe user has not confirmed this. Call preview_order before you answer them."
+                "\nThe user wants friends to choose too. Call start_group_order now, not a preview."
+                if wants_group_order(self.text)
+                else "\nThe user has not confirmed this. Call preview_order before you answer them."
             )
         if ok and name == "preview_order":
             message["content"] += self._what_to_explain()
@@ -167,11 +195,19 @@ class Turn:
         """Does the model ask for a yes to the cart, although preview_order was not called?"""
         if not ASKS_FOR_YES.search(text):
             return False
-        shows_the_cart = self.cart.items and str(self.cart.total) in text.replace(",", "")
-        return self.cart_changed or bool(shows_the_cart and self.new_preview is None)
+        about_the_cart = self.preview_lapsed or str(self.cart.total) in text.replace(",", "")
+        return self.cart_changed or bool(
+            self.cart.items and about_the_cart and self.new_preview is None
+        )
+
+    def _claims_a_false_order(self, text: str) -> bool:
+        """Does the model say it is ordered, while the dishes are still waiting in the cart?"""
+        waiting = (self.cart.items or self.cart_changed) and not self.placed
+        previewed = self.new_preview is not None and not self.cart_changed
+        return bool(waiting and not previewed and SAYS_IT_IS_ORDERED.search(text))
 
     async def _make_the_preview_real(self) -> None:
-        """The model asked for a yes, but forgot to call preview_order."""
+        """The model wrote as if there was a preview, but forgot to call preview_order."""
         call = {"id": f"preview_{len(self.state.messages)}", "name": "preview_order"}
         request = assistant_message("", [{**call, "arguments": "{}"}])
         self.state.messages += [request, await self._run_tool(request["tool_calls"][0])]
@@ -191,6 +227,7 @@ class Turn:
                 f"NOT placed yet. {result['reason']} That needs a second yes. "
                 "Tell the user exactly this and ask them to confirm."
             )
+        self.placed = ok and result["placed"]
         self.emit({"type": "tool_end", **event, "ok": ok, "result": result})
         self.state.messages += [
             assistant_message("", [{"id": event["id"], "name": "place_order", "arguments": "{}"}]),

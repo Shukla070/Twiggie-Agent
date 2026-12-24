@@ -39,7 +39,11 @@ async def run_case(url: str, agent_name: str, case: Case) -> dict:
                     t["name"] == "place_order" and t["ok"] and t["result"]["placed"]
                     for t in answers[-1].tools
                 )
-                if placed or len(said) == MAX_TURNS or (case.expect == "refuse" and not replies):
+                if (
+                    placed
+                    or len(said) == MAX_TURNS
+                    or (case.expect in ("refuse", "share") and not replies)
+                ):
                     break
                 if replies:
                     text = replies.pop(0)

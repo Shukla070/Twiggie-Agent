@@ -14,6 +14,7 @@ export type Profile = {
 export type ProfileFields = Omit<Profile, "email">;
 
 export type LineItem = {
+  friend: number | null; // in a group order: who chose it
   dish_id: string;
   name: string;
   quantity: number;
@@ -62,6 +63,37 @@ export type Order = {
   history: { status: OrderStatus; at: string }[];
 };
 
+export type HostGroup = {
+  code: string;
+  order_id: string | null; // null while friends can still choose
+  friends: { number: number; name: string }[];
+};
+
+/** A group order as a friend sees it. */
+export type GroupView = {
+  host_name: string;
+  restaurant_name: string;
+  order_status: OrderStatus | null;
+  you: { number: number; name: string; diet: Diet; allergens: string[] } | null;
+  lines: (LineItem & { person: string; yours: boolean })[];
+};
+
+export type Dish = {
+  id: string;
+  name: string;
+  price: number;
+  veg_type: "veg" | "egg" | "nonveg";
+  spice_level: number;
+  allergens: string[];
+};
+
+export type Menu = {
+  can_order: boolean;
+  message: string;
+  dishes: Dish[];
+  blocked_dishes: { id: string; name: string; reasons: string[] }[];
+};
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -85,10 +117,15 @@ export function errorMessage(body: unknown): string {
   return "Something went wrong. Please try again.";
 }
 
-export async function request(method: string, path: string, body?: unknown): Promise<Response> {
+export async function request(
+  method: string,
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<Response> {
   const response = await fetch(`/api${path}`, {
     method,
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    headers: body === undefined ? headers : { ...headers, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   }).catch(() => {
     throw new ApiError("Can't reach the server. Check your connection and try again.", 0);
@@ -99,8 +136,13 @@ export async function request(method: string, path: string, body?: unknown): Pro
   return response;
 }
 
-export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const response = await request(method, path, body);
+export async function call<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  headers?: Record<string, string>,
+): Promise<T> {
+  const response = await request(method, path, body, headers);
   return response.status === 204 ? (undefined as T) : response.json();
 }
 

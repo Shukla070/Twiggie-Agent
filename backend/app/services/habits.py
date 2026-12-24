@@ -19,7 +19,12 @@ def describe(session: Session, user: User) -> str | None:
         .limit(ORDERS_TO_LOOK_AT)
     ).all()
     # Count each dish once per order: ten dosas for a party is not ten times liking dosa.
-    ids = Counter(dish_id for items in past for dish_id in {item["dish_id"] for item in items})
+    # What friends chose in a group order says nothing about this user.
+    ids = Counter(
+        dish_id
+        for items in past
+        for dish_id in {item["dish_id"] for item in items if not item.get("friend")}
+    )
     if not ids:
         return None
     dishes = {dish.id: dish for dish in session.scalars(select(Dish).where(Dish.id.in_(ids)))}

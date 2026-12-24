@@ -190,6 +190,11 @@ class QuantityIn(BaseModel):
 
 
 class LineItem(BaseModel):
+    friend: int | None = Field(
+        default=None,
+        description="Group orders: number of the friend who chose this. It is safe for that "
+        "friend, not checked for the user. Empty means it is for the user",
+    )
     dish_id: str
     name: str
     quantity: int
@@ -205,6 +210,7 @@ class CartOut(BaseModel):
     eta_minutes: int | None
     usual_budget: int  # a preference, never a limit
     above_usual_budget: bool
+    friends_can_choose: bool  # a group order is open
     problems: list[str]
 
 
@@ -257,6 +263,53 @@ class PlaceOut(BaseModel):
     order: OrderOut | None = None
     reason: str | None = None  # why a second yes is needed
     second_code: str | None = None
+
+
+# ---------- group orders ----------
+
+
+class FriendIn(BaseModel):
+    """Diet has no default: a wrong guess could put meat on a vegetarian's plate."""
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
+    diet: DietField
+    allergens: AllergensField = []
+
+
+class FriendOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    number: int
+    name: str
+
+
+class YouOut(FriendOut):
+    diet: Diet
+    allergens: list[str]
+
+
+class HostGroupOut(BaseModel):
+    code: str
+    order_id: str | None  # empty while friends can still choose
+    friends: list[FriendOut]  # without their allergies, which are private
+
+
+class GroupLine(LineItem):
+    person: str
+    yours: bool
+
+
+class GroupOut(BaseModel):
+    host_name: str
+    restaurant_name: str
+    order_status: OrderStatus | None  # empty while friends can still choose
+    you: YouOut | None
+    lines: list[GroupLine]
+
+
+class GroupLinkOut(BaseModel):
+    link: str
+    message: str
 
 
 # ---------- chat ----------

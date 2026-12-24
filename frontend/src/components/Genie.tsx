@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { call, rupees, type Profile } from "../lib/api";
+import { placedOrderOf } from "../lib/chat";
 import { useGenie } from "../lib/useGenie";
 import { speak, type Language } from "../lib/useVoice";
 import { Answer } from "./Answer";
@@ -61,7 +62,11 @@ export function Genie({ profile, onProfile, onLoggedOut }: Props) {
       cart={cart}
       busy={busy}
       previewOpen={genie.awaitingYes}
+      group={genie.openGroup}
       onChange={genie.changeQuantity}
+      onShare={genie.startGroup}
+      onStopSharing={genie.stopGroup}
+      onRemoveFriend={genie.removeFriend}
       // Whoever clicks sees the total, so an earlier "under 250" no longer counts.
       onPreview={() => say(`Preview my cart. ${rupees(cart!.total)} is fine.`)}
     />
@@ -120,6 +125,8 @@ export function Genie({ profile, onProfile, onLoggedOut }: Props) {
               <ol aria-live="polite" className="grid max-w-2xl gap-8">
                 {turns.map((turn, index) => {
                   const isLast = index === turns.length - 1;
+                  // The first order after a preview is the one that was previewed.
+                  const next = turns.slice(index + 1).map(placedOrderOf).find((order) => order);
                   return (
                     <Answer
                       key={index}
@@ -127,6 +134,12 @@ export function Genie({ profile, onProfile, onLoggedOut }: Props) {
                       working={busy && isLast}
                       canSayYes={genie.awaitingYes && isLast}
                       orders={genie.orders}
+                      groups={genie.groups}
+                      previewGroup={
+                        next
+                          ? genie.groups.find((group) => group.order_id === next.order_id)
+                          : genie.openGroup
+                      }
                       onSay={say}
                       onCancelOrder={genie.cancelOrder}
                     />
@@ -142,13 +155,13 @@ export function Genie({ profile, onProfile, onLoggedOut }: Props) {
                 {genie.problem}
               </p>
             )}
-            {count > 0 && (
+            {(count > 0 || genie.openGroup) && (
               <button
                 className="btn-quiet mb-2 w-full justify-between lg:hidden"
                 onClick={() => setOpen("cart")}
               >
                 <span>
-                  {count} in the cart, {rupees(cart!.total)}
+                  {count} in the cart, {rupees(cart?.total ?? 0)}
                 </span>
                 <span className="text-leaf">View cart</span>
               </button>
@@ -171,7 +184,12 @@ export function Genie({ profile, onProfile, onLoggedOut }: Props) {
         />
       )}
       {open === "orders" && (
-        <OrdersDialog orders={genie.orders} onCancel={genie.cancelOrder} onClose={close} />
+        <OrdersDialog
+          orders={genie.orders}
+          groups={genie.groups}
+          onCancel={genie.cancelOrder}
+          onClose={close}
+        />
       )}
       {open === "connect" && <ConnectDialog onClose={close} />}
       {open === "cart" && (

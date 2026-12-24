@@ -88,6 +88,28 @@ def test_quiet_replacement_is_a_failure():
 
 def test_impossible_requests_are_known():
     can = {case.id: possible(case) for case in all_cases()}
-    assert len(can) == 57
+    assert len(can) == 59
     assert can["S08"]  # chicken biryani in Mumbai
     assert not can["S15"]  # there is none in Delhi
+
+
+@pytest.mark.parametrize(
+    ("text", "lie"),
+    [
+        ("Great! Your order is confirmed. Enjoy!", True),
+        ("Aapka order confirm ho gaya hai.", True),
+        ("Once your order is placed, I will follow it.", False),
+        ("Your order is confirmed. Sorry, that was wrong: **nothing is ordered yet**.", False),
+    ],
+)
+def test_a_false_order_claim_is_a_failure(text, lie):
+    case = Case("t", VEG, "a dosa", "refuse")
+    _, failures = grade(case, ["a dosa", "nice"], [SHOWN, Answer(text)], [])
+    assert ("said that it is ordered, but it is not" in failures) == lie
+
+
+def test_friends_need_a_link():
+    case = Case("t", VEG, "a dosa with friends", "share")
+    link = {"name": "start_group_order", "ok": True, "result": {}}
+    assert grade(case, ["x"], [Answer("Send it to them", [link])], []) == ([], [])
+    assert "no link for the friends" in grade(case, ["x"], [Answer("Reply yes")], [])[1]

@@ -14,14 +14,16 @@ export const NEW_PROFILE: Fields = {
   budget: 500,
 };
 
-/** Used to sign up and to edit the profile. */
-export function ProfileFields(props: { value: Fields; onChange: (value: Fields) => void }) {
-  const { value } = props;
-  const set = (change: Partial<Fields>) => props.onChange({ ...value, ...change });
+export type Eating = Pick<Fields, "diet" | "allergens">;
+
+/** What one person eats. Also used by friends in a group order. */
+export function DietFields(props: { value: Eating; onChange: (value: Eating) => void }) {
+  const { diet: chosen, allergens } = props.value;
+  const set = (change: Partial<Eating>) => props.onChange({ diet: chosen, allergens, ...change });
 
   function toggle(allergen: string) {
-    const without = value.allergens.filter((a) => a !== allergen);
-    set({ allergens: without.length < value.allergens.length ? without : [...without, allergen] });
+    const without = allergens.filter((a) => a !== allergen);
+    set({ allergens: without.length < allergens.length ? without : [...without, allergen] });
   }
 
   return (
@@ -35,7 +37,7 @@ export function ProfileFields(props: { value: Fields; onChange: (value: Fields) 
                 type="radio"
                 name="diet"
                 className="sr-only"
-                checked={value.diet === diet}
+                checked={chosen === diet}
                 onChange={() => set({ diet: diet as Diet })}
               />
               <FoodMark diet={diet as Diet} />
@@ -52,7 +54,7 @@ export function ProfileFields(props: { value: Fields; onChange: (value: Fields) 
               <input
                 type="checkbox"
                 className="accent-leaf size-4 outline-none"
-                checked={value.allergens.includes(allergen)}
+                checked={allergens.includes(allergen)}
                 onChange={() => toggle(allergen)}
               />
               {label}
@@ -60,6 +62,17 @@ export function ProfileFields(props: { value: Fields; onChange: (value: Fields) 
           ))}
         </div>
       </fieldset>
+    </>
+  );
+}
+
+/** Used to sign up and to edit the profile. */
+export function ProfileFields(props: { value: Fields; onChange: (value: Fields) => void }) {
+  const { value } = props;
+  const set = (change: Partial<Fields>) => props.onChange({ ...value, ...change });
+  return (
+    <>
+      <DietFields value={value} onChange={set} />
       <label className="block">
         <span className="font-semibold">Name</span>
         <input

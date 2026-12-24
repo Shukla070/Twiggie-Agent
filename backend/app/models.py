@@ -3,7 +3,16 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Text, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Identity,
+    Index,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -98,23 +107,78 @@ class Cart(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
+    # Set while friends may add dishes through a link.
+    group_code: Mapped[str | None] = mapped_column(ForeignKey("groups.code", ondelete="SET NULL"))
 
     items: Mapped[list["CartItem"]] = relationship(
-        cascade="all, delete-orphan", order_by="CartItem.dish_id"
+        cascade="all, delete-orphan", order_by="CartItem.id"
     )
+    group: Mapped["Group | None"] = relationship()
 
 
 class CartItem(Base):
     __tablename__ = "cart_items"
-    __table_args__ = (CheckConstraint("quantity > 0", name="ck_cart_items_quantity"),)
-
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("carts.user_id", ondelete="CASCADE"), primary_key=True
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_cart_items_quantity"),
+        UniqueConstraint(
+            "user_id",
+            "friend_id",
+            "dish_id",
+            name="uq_cart_items_person_dish",
+            postgresql_nulls_not_distinct=True,
+        ),
     )
-    dish_id: Mapped[str] = mapped_column(ForeignKey("dishes.id"), primary_key=True)
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("carts.user_id", ondelete="CASCADE"))
+    dish_id: Mapped[str] = mapped_column(ForeignKey("dishes.id"))
+    # Who will eat it. Empty means the owner of the cart.
+    friend_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("friends.id", ondelete="CASCADE")
+    )
     quantity: Mapped[int]
 
     dish: Mapped[Dish] = relationship()
+    friend: Mapped["Friend | None"] = relationship()
+
+
+class Group(Base):
+    """A cart that is open for friends. Afterwards it keeps their names for the order."""
+
+    __tablename__ = "groups"
+
+    # The secret in the link. Not hashed, because the host must be able to copy the link again.
+    code: Mapped[str] = mapped_column(primary_key=True)
+    host_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"))
+    order_id: Mapped[str | None] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    host: Mapped[User] = relationship()
+    restaurant: Mapped[Restaurant] = relationship()
+    order: Mapped["Order | None"] = relationship()
+    friends: Mapped[list["Friend"]] = relationship(order_by="Friend.number", passive_deletes="all")
+
+
+class Friend(Base):
+    """A person who joined a group order. They have no account."""
+
+    __tablename__ = "friends"
+    __table_args__ = (
+        CheckConstraint("diet IN ('nonveg', 'eggetarian', 'veg', 'jain')", name="ck_friends_diet"),
+        UniqueConstraint("group_code", "number", name="uq_friends_number"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_code: Mapped[str] = mapped_column(ForeignKey("groups.code", ondelete="CASCADE"))
+    number: Mapped[int]  # agents see this instead of the name
+    token_hash: Mapped[str]
+    # Untrusted text from anyone with the link. No MCP tool returns it.
+    name: Mapped[str]
+    diet: Mapped[str]
+    allergens: Mapped[list[str]]
 
 
 class Confirmation(Base):

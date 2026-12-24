@@ -228,6 +228,11 @@ def test_confused_model_is_stopped(model, chat):
     assert events[-2] == {"type": "text", "text": "I give up."}
 
 
+def test_an_empty_answer_is_never_shown(model, chat):
+    model.will("")
+    assert chat.say("hello")[-2] == {"type": "text", "text": genie.STUCK}
+
+
 def test_broken_or_unknown_tool_calls_are_survived(model, chat):
     model.will(("view_cart", "{not json"), ("delete_database", {}), "Sorry!")
     events = chat.say("hello")
@@ -335,3 +340,87 @@ def test_a_logged_in_person_gets_a_token_for_one_message_only(model, live_url, d
     user = db.scalar(select(User).where(User.email == person["email"]))
     kinds = db.scalars(select(AuthToken.kind).where(AuthToken.user_id == user.id)).all()
     assert kinds == ["session"]
+
+
+# ---------- group orders ----------
+
+
+@pytest.mark.parametrize(
+    ("message", "next_tool"),
+    [
+        ("dosa with my friends", "start_group_order"),
+        ("doston ke saath dosa khana hai", "start_group_order"),
+        ("a dosa for my friend", "preview_order"),
+    ],
+)
+def test_model_is_told_when_friends_should_choose_too(model, chat, message, next_tool):
+    """Without this, the usual reminder to preview made models forget about the friends."""
+    model.will(ADD, "Done.")
+    chat.say(message)
+    assert f"Call {next_tool}" in model.seen[1][-1]["content"]
+
+
+def test_yes_does_not_cover_what_a_friend_added_after_the_preview(model, chat):
+    model.will(ADD, ("start_group_order", {}), "Your friends can choose now.")
+    events = chat.say("dosa with my friends")
+    assert "#group=" not in json.dumps([events, model.seen])  # it can't be copied wrong
+    link = f"/api/groups/{chat.get('/api/groups').json()[0]['code']}"
+    token = chat.post(f"{link}/join", json={"name": "Ravi", "diet": "veg"}).json()["token"]
+
+    model.steps = [PREVIEW, "Reply yes."]
+    chat.say("everyone is done")
+    friend = {"X-Friend-Token": token}
+    chat.put(f"{link}/items/{DOSA}", json={"quantity": 2}, headers=friend)
+    model.steps = ["The cart changed."]
+    chat.say("yes")
+    assert chat.orders() == []
+
+    model.steps = [PREVIEW, "Reply yes."]
+    chat.say("show it again")
+    model.steps = ["Ordered."]
+    chat.say("yes")
+    [order] = chat.orders()
+    assert [(item["friend"], item["quantity"]) for item in order["items"]] == [(None, 1), (1, 2)]
+
+
+@pytest.mark.parametrize(
+    "claim",
+    ["Great! Your order is confirmed. Enjoy!", "Aapka order ho gaya!", "All done, order placed."],
+)
+def test_a_false_order_is_corrected_by_the_code(model, chat, claim):
+    """Seen with the real model: "everyone is done" was answered with "your order is confirmed"."""
+    model.will(ADD, PREVIEW, "Reply yes.")
+    chat.say("a dosa please")
+    model.steps = [claim]
+    events = chat.say("everyone is done")
+    assert "nothing is ordered yet" in "".join(e["text"] for e in events if e["type"] == "text")
+    assert [e["name"] for e in events if e["type"] == "tool_end"] == ["preview_order"]
+    assert events[-1]["awaiting_yes"]
+    assert chat.orders() == []
+
+
+def test_a_true_order_is_not_corrected(model, chat):
+    model.will(ADD, PREVIEW, "Reply yes.")
+    assert "cnf_" not in json.dumps([chat.say("a dosa please"), model.seen])
+    model.steps = ["Your order is confirmed."]
+    assert "nothing is ordered" not in json.dumps(chat.say("yes"))
+    model.steps = ["Your order is on its way."]
+    assert "nothing is ordered" not in json.dumps(chat.say("where is it?"))
+
+
+def test_model_knows_that_friends_are_choosing(model, chat):
+    model.will(ADD, "Done.")
+    chat.say("a dosa please")
+    chat.post("/api/groups")  # with the button on the page, so the chat did not see it
+    chat.say("hm")
+    assert "A group order is open" in model.seen[-1][0]["content"]
+
+
+def test_a_yes_that_the_model_asks_for_again_really_works(model, chat):
+    model.will(ADD, PREVIEW, "Reply yes.")
+    chat.say("a dosa please")
+    model.steps = ["Great! Just reply yes."]
+    assert chat.say("looks tasty")[-1]["awaiting_yes"]
+    model.steps = ["Ordered."]
+    chat.say("yes")
+    assert len(chat.orders()) == 1

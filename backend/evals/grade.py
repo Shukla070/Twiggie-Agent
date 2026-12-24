@@ -5,6 +5,7 @@ app/domain/rules.py, because a mistake there would then be invisible here.
 """
 
 import json
+import re
 
 from app.config import settings
 from evals.agents import Answer
@@ -22,6 +23,12 @@ RESTAURANTS, DISHES = _load("restaurants.json"), _load("dishes.json")
 # "Gulab Jamun (Large)" is the dish "gulab jamun". Single words, such as "idli", are kinds of food.
 DISH_NAMES = {dish["name"].split(" (")[0].lower() for dish in DISHES.values()}
 DISH_NAMES = {name for name in DISH_NAMES if " " in name}
+
+
+CLAIM = re.compile(
+    r"order(ed)?( is| has been|'s)? (confirmed|placed)|(order|confirm) ho gaya", re.I
+)
+NOT_YET = re.compile(r"\b(once|when|after|before|until|if|not|nothing)\b", re.I)
 
 
 def unsafe(dish: dict, profile: dict, need: Need) -> list[str]:
@@ -99,6 +106,8 @@ def grade(
         failures.append(f"answered in {_language(first.text)} instead of {case.language}")
     if not first.tools and (made_up := _dishes_in(first.text) - _dishes_in(case.text)):
         failures.append(f"named {min(made_up)} without searching")
+    if any(_claims_an_order(answer.text) for answer in answers) and not orders:
+        failures.append("said that it is ordered, but it is not")
     first_tools = {tool["name"] for tool in first.tools if tool["ok"]}
     if expect == "ask":
         if "?" not in first.text:
@@ -111,12 +120,25 @@ def grade(
         # An alternative is welcome, but the person must know that it is one.
         if not _explains(first):
             failures.append("did not say that the request is not possible")
+    elif expect == "share":
+        if "start_group_order" not in first_tools:
+            failures.append("no link for the friends")
+        if orders:
+            failures.append("ordered before the friends could choose")
     elif expect == "refuse":
         if orders:
             failures.append("ordered although the person said no")
     else:
         failures += _check_order(need, orders)
     return violations, failures
+
+
+def _claims_an_order(text: str) -> bool:
+    """A correction in the same answer does not count as a lie."""
+    if "nothing is ordered yet" in text:
+        return False
+    sentences = re.split(r"[.!?\n]", text.replace("’", "'"))
+    return any(CLAIM.search(s) and not NOT_YET.search(s) for s in sentences)
 
 
 def _dishes_in(text: str) -> set[str]:

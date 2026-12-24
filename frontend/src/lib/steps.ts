@@ -61,6 +61,8 @@ export function describeStep(step: Step): { doing: string; outcome: string } {
         ),
       };
     }
+    case "start_group_order":
+      return { doing: "Open the cart for friends", outcome: outcome(() => "the link is ready") };
     case "preview_order":
       return {
         doing: "Prepare the order for your yes",

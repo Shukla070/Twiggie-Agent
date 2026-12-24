@@ -12,7 +12,7 @@ from app.domain.cities import CITY_CENTRES
 from app.domain.eta import distance_km
 from app.domain.rules import Diet, Diner
 from app.errors import Conflict, DomainError, Unauthorized
-from app.models import AuthToken, User
+from app.models import AuthToken, Friend, User
 from app.schemas import EvalProfile, LoginIn, ProfileUpdate, SignupIn
 from app.security import hash_password, hash_token, new_token, verify_password
 
@@ -20,8 +20,8 @@ TokenKind = Literal["session", "mcp"]
 MAX_KM_FROM_CENTRE = 60
 
 
-def diner_of(user: User) -> Diner:
-    return Diner(Diet(user.diet), frozenset(user.allergens))
+def diner_of(person: User | Friend) -> Diner:
+    return Diner(Diet(person.diet), frozenset(person.allergens))
 
 
 def _location(city: str, lat: float | None, lng: float | None) -> tuple[float, float]:

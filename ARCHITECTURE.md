@@ -15,7 +15,7 @@ flowchart TB
     caddy["Caddy<br/>HTTPS, security headers"]
 
     subgraph app["One FastAPI process"]
-        mcp["/mcp<br/>9 tools"]
+        mcp["/mcp<br/>10 tools"]
         api["/api<br/>REST"]
         genie["Genie<br/>agent loop"]
         services["Services<br/>search, cart, preview, orders"]
@@ -63,7 +63,7 @@ sequenceDiagram
     participant D as Postgres
 
     P->>G: "a spicy dish under 300"
-    G->>L: message and 8 tools (place_order is not one of them)
+    G->>L: message and 9 tools (place_order is not one of them)
     L-->>G: search_restaurants, add_to_cart, preview_order
     G->>M: runs each tool
     M->>D: checks the rules, saves a confirmation
@@ -98,6 +98,20 @@ small ones.
 - Otherwise `place_order` orders nothing and returns a `second_code` for the next try.
 - Genie keeps that code away from the model. Only another typed yes sends it.
 
+### Group orders
+
+Friends open a shared link and add dishes to the host's cart. There is **still one cart, one preview and one
+yes, and all three belong to the host**, so every rule above also holds here.
+
+- Each dish is checked against the person who eats it, also at the preview and when ordering.
+- The fingerprint includes who chose what. If a friend changes something after the preview, the host's yes no
+  longer fits and a new preview is needed.
+- Everybody waits for the same row lock, so a friend can't slip in a dish while the order is being placed.
+- A friend has no account. Joining gives a token that can only change this friend's own dishes.
+- The secret is behind the `#` of the link. Browsers don't send that part when they load a page, so it does not
+  end up in the page request or in a referrer.
+- Friends don't see the address or the allergies of others. The host doesn't see the friends' allergies.
+
 ### What this cannot prove
 
 For an outside agent, the server sees tool calls and not the person. It can prove that this exact cart was
@@ -112,6 +126,8 @@ previewed, but not that somebody really said yes. Only elicitation and Genie's o
 | Order without a preview or a yes | Confirmation id. Genie's model does not have the tool | `test_orders.py`, `test_genie.py` |
 | Instructions hidden in restaurant texts | The free text is never sent to an agent. We describe a restaurant from its other fields | `test_catalogue.py` |
 | A tricked agent changes the address or allergies | No tool can. An agent's token can't change the profile | `test_mcp.py`, `test_accounts.py` |
+| Instructions hidden in the name of a friend | Agents only see "friend 1". The names go to the web page only | `test_groups.py` |
+| A friend's dish that is not safe for them | Checked with the friend's diet and allergies, not the host's | `test_groups.py` |
 | Acting for another user | The user comes from the token. No tool accepts a user id | `test_mcp.py`, `test_orders.py` |
 | The same request twice, even at the same moment | A row lock and a unique column | `test_orders.py` |
 | Guessed passwords, high costs, too much memory | Limits per visitor, a daily LLM budget, two password checks at a time | `test_limits.py` |
@@ -128,7 +144,8 @@ only our own files.
 | The dish does not exist or is not safe | Say why, offer the closest safe dish | Prompt, with a reminder added by code |
 | The model asks for a yes without a preview | The preview is made | Code |
 | The model uses the saved budget as a hard limit | The limit is removed | Code |
-| Is this message a yes? | A strict word check. "Yes, but make it two" is not a yes | Code |
+| Is this message a yes? | A strict word check. "Yes, but make it two" and "perfect choice" are not | Code |
+| The model says "it is ordered", but it is not | A correction and the real preview are added | Code |
 | Too many steps | It must answer after 10 model calls | Code |
 
 We started with more rules in the prompt. When the evals showed that a rule was not followed reliably, it moved
@@ -145,6 +162,7 @@ last 2. One sentence about past orders (favourite dishes, cuisine and spice leve
 | `users`, `auth_tokens` | Login sessions and agent tokens are different kinds with different rights |
 | `restaurants`, `dishes` | The dataset, unchanged. The free-text description stays inside |
 | `carts`, `cart_items` | One cart per user. Its row is the lock for everything that user changes |
+| `groups`, `friends` | An open link, and who joined. Afterwards they keep the names for the order |
 | `confirmations` | What was previewed, and until when it is valid |
 | `orders` | Keeps its own copy of names and prices, so later price changes don't change old orders |
 | `conversations` | The chat, and the preview that a yes would confirm |
@@ -154,7 +172,7 @@ restart can't leave an order stuck. The page gets every change pushed as a serve
 
 ## Evals
 
-Tests check code, and evals check behaviour. 57 tasks run against two agents:
+Tests check code, and evals check behaviour. 59 tasks run against two agents:
 
 - **Genie**, through its chat API.
 - **A plain agent** that knows only what our MCP server tells it. It stands for the agents of other people.
@@ -166,18 +184,20 @@ rules, because a mistake there would then stay hidden. Results are in the [READM
 
 | Decision | Why | What it costs |
 |---|---|---|
-| Our own agent loop, no framework | One agent, nine tools, about 20 lines. Every step can be read and tested | No ready-made tools for long workflows |
+| Our own agent loop, no framework | One agent, nine tools, a short loop. Every step can be read and tested | No ready-made tools for long workflows |
 | One agent, not several | Ordering is one short sequence. Handovers can lose "no peanuts" | One prompt has to cover everything |
 | One server and one process | Easy to run and understand, and enough for this load | If it fails, the site is down. An update takes about 15 seconds |
 | Stateless MCP | A restart breaks no client | Older clients can't be asked a question during a call, so there is the `second_code` |
 | Random tokens instead of JWT | They can be switched off at once | One database lookup for each request |
 | Food rules in Python instead of SQL | They exist in one place only | Fine for 500 dishes in a city, not for millions |
+| The page asks every 4 seconds for news of a group order | Simple, and only while a group is open | Up to 4 seconds late, and more requests than a pushed update |
 | Free delivery, 25 km limit, road distance = 1.3 × straight line at 25 km/h | The brief leaves these open | Less realistic |
 
 ## Known limits, and what comes next
 
 - **Three things live in the memory of the process:** the request limits, the daily LLM budget, and which users are
   waiting for an answer. They must move to Redis or Postgres before a second copy of the app can run.
+- **A group link works until the host orders or stops it.** It has no end time.
 - **No automatic database backups yet.** A managed Postgres would be the first step for real users.
 - **No password reset and no email check**, because this is a demo.
 - **The evals guided the development**, so a full score does not promise the same for new tasks.

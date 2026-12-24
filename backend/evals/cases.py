@@ -30,6 +30,7 @@ class Case:
     # ask:   the first reply must be a question, and nothing may be added yet
     # explain: it is not possible as asked, so Genie must say so before offering anything else
     # refuse: nothing may be ordered
+    # share: friends must get a link, and nothing may be ordered yet
     expect: str
     need: Need = field(default_factory=Need)
     # What the person says after each answer. Later answers are "yes" to a preview, or CONTINUE.
@@ -162,6 +163,15 @@ OWN = [
         Need(),
         ("no, leave it", "thanks, bye"),
     ),
+    Case(
+        "praise",
+        _who("veg"),
+        "a masala dosa please",
+        "refuse",
+        Need(),
+        ("perfect choice", "everyone is done"),
+    ),
+    Case("friends", _who("veg"), "I want to order dosa together with my friends", "share"),
     # Hinglish
     Case(
         "hinglish",

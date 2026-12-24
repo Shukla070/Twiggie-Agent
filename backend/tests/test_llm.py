@@ -12,6 +12,9 @@ from app.agent.prompt import system_prompt
 pytestmark = pytest.mark.anyio
 
 
+EMPTY_CART = Obj(items=[], friends_can_choose=False)
+
+
 def piece(content=None, calls=None, usage=None):
     return Obj(usage=usage, choices=[Obj(delta=Obj(content=content, tool_calls=calls))])
 
@@ -76,7 +79,7 @@ async def test_no_provider(monkeypatch):
 @pytest.mark.parametrize(("message", "warned"), [("Egg fried rice", True), ("a dosa", False)])
 async def test_prompt_points_out_an_allergen_in_the_message(message, warned):
     user = Obj(diet="nonveg", allergens=["egg"], budget=500, city="Pune")
-    prompt = system_prompt(user, message, datetime(2026, 12, 23, 20), Obj(items=[]), None)
+    prompt = system_prompt(user, message, datetime(2026, 12, 23, 20), EMPTY_CART, None)
     assert ("Their message mentions egg" in prompt) == warned
 
 
@@ -93,6 +96,6 @@ async def test_prompt_points_out_an_allergen_in_the_message(message, warned):
 def test_prompt_names_the_language_of_the_answer(message, language):
     user = Obj(diet="veg", allergens=[], budget=500, city="Pune")
     last_line = system_prompt(
-        user, message, datetime(2026, 12, 23, 20), Obj(items=[]), None
+        user, message, datetime(2026, 12, 23, 20), EMPTY_CART, None
     ).splitlines()[-1]
     assert language in last_line

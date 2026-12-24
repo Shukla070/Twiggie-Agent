@@ -108,6 +108,14 @@ def test_one_restaurant_per_cart(new_client, db):
     assert [item["dish_id"] for item in replaced["items"]] == [other]
 
 
+def test_replacing_never_piles_up(new_client):
+    client = new_client()
+    add(client, "D0006")
+    for _ in range(3):
+        items = add(client, DOSA, 2, replace_cart=True).json()["items"]
+    assert [(item["dish_id"], item["quantity"]) for item in items] == [(DOSA, 2)]
+
+
 # ---------- cart edits ----------
 
 

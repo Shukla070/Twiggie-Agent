@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.domain.eta import MAX_DELIVERY_KM, distance_km, eta_minutes
 from app.domain.rules import blocked_reasons
 from app.errors import NotFound
-from app.models import Dish, Restaurant, User
+from app.models import Dish, Friend, Restaurant, User
 from app.schemas import (
     BlockedDish,
     DishOut,
@@ -210,8 +210,13 @@ def _explain(candidates: int, matched: int, removed: Counter[str], city: str) ->
     return text
 
 
-def get_menu(session: Session, user: User, restaurant_id: str) -> MenuOut:
-    """`restaurant_id` may also be the full name, because that is what people say."""
+def get_menu(
+    session: Session, user: User, restaurant_id: str, eater: Friend | None = None
+) -> MenuOut:
+    """`restaurant_id` may also be the full name, because that is what people say.
+
+    The food is always delivered to the user, but in a group order a friend may be the one eating.
+    """
     wanted = restaurant_id.strip().lower()
     restaurant = session.scalar(
         select(Restaurant)
@@ -222,7 +227,7 @@ def get_menu(session: Session, user: User, restaurant_id: str) -> MenuOut:
         raise NotFound("restaurant_not_found", f"There is no restaurant '{restaurant_id}'.")
 
     km = distance_to(user, restaurant)
-    diner = diner_of(user)
+    diner = diner_of(eater or user)
     dishes, blocked = [], []
     for dish in restaurant.dishes:
         if reasons := blocked_reasons(dish, diner):

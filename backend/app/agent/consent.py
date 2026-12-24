@@ -6,10 +6,14 @@ It is strict on purpose. A missed yes costs one more question. A false yes costs
 import re
 
 YES = {
-    *("yes", "y", "yeah", "yep", "yup", "ya", "sure", "ok", "okay", "confirm", "confirmed"),
-    *("proceed", "approve", "approved", "absolutely", "definitely", "perfect", "👍", "✅"),
-    *("haan", "han", "haa", "ha", "ji", "bilkul", "kardo", "karo", "हाँ", "हां", "जी", "ठीक"),
+    *("yes", "y", "yeah", "yep", "yup", "ya", "confirm", "confirmed", "proceed", "approve"),
+    *("approved", "👍", "✅", "haan", "han", "haa", "bilkul", "kardo", "karo", "हाँ", "हां"),
 }
+# Only a yes when nothing else is said. "Perfect choice" praises the dish and orders nothing.
+YES_ALONE = {
+    *("ok", "okay", "sure", "perfect", "absolutely", "definitely", "ha", "ji", "जी", "ठीक"),
+}
+POLITE = {"please", "pls", "thanks", "thank", "you", "genie", "है"}
 YES_PHRASES = ("go ahead", "place it", "place the order", "order it", "order kar", "kar do")
 
 # Any of these means the message is not a plain yes: a no, a change, or a question.
@@ -44,4 +48,7 @@ def is_yes(message: str) -> bool:
     words = re.split(r"[\s,.!;:()\"-]+", text)
     if NOT_YES.intersection(words):
         return False
-    return bool(YES.intersection(words)) or any(p in " ".join(words) for p in YES_PHRASES)
+    if YES.intersection(words) or any(phrase in " ".join(words) for phrase in YES_PHRASES):
+        return True
+    said = {word for word in words if word} - POLITE
+    return bool(said) and said <= YES_ALONE

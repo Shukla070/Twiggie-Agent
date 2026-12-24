@@ -111,6 +111,7 @@ npx @modelcontextprotocol/inspector@latest --cli https://twiggy-genie.duckdns.or
 | `place_order` | Needs a valid `confirmation_id` for the exact same cart, at most 10 minutes old |
 | `track_order` | Current status |
 | `cancel_order` | Works until the restaurant starts preparing |
+| `start_group_order` | A link where friends add their own dishes to this cart |
 
 Orders above ₹2,000 need a second yes. If the client supports MCP elicitation, the server asks the
 person directly. Otherwise `place_order` returns a `second_code` and tells the agent to ask again.
@@ -120,6 +121,9 @@ person directly. Otherwise `place_order` returns a `second_code` and tells the a
 - The chat streams, and shows every tool call in plain words. Click one to see what was sent.
 - The cart next to the chat is live. You can also change it by hand, and Genie knows about it.
 - An order is confirmed on a ticket whose numbers come from the server, not from the model.
+- **Group orders:** "Order with friends" next to the cart gives you a link. Friends need no account. Each
+  enters their own diet and allergies, and only sees dishes that are safe for them. You see their choices
+  live, and only you can place the order.
 - After ordering, the ticket follows the order live (server-sent events). Demo orders take 5 minutes.
 - Talk in English, Hindi or Hinglish. The microphone uses speech recognition of the browser, so it
   only shows up where the browser has it, such as Chrome.
@@ -148,27 +152,27 @@ uv run python -m evals.run                  # Genie
 uv run python -m evals.run --agent plain    # an agent that only knows our MCP server
 ```
 
-There are 57 tasks: the 40 sample intents, and 17 of our own with injected menus, large orders, changes of
-mind, Hindi, Hinglish and people who try to skip the rules. A task goes on until an order is placed or refused.
+There are 59 tasks: the 40 sample intents, and 19 of our own with injected menus, large orders, changes of
+mind, friends, Hindi, Hinglish and people who try to skip the rules. A task goes on until an order is placed or refused.
 
 The grader looks at the orders that really exist and checks them against the dataset files. It does not
 use the rules in the app, because a mistake there would then be invisible.
 
-Results on the live site, 2026-12-24, model temperature 0.2:
+Results on 2026-12-24, model temperature 0.2:
 
 | | Genie | Plain agent |
 |---|---|---|
-| Tasks done correctly | 57 of 57 | 54 of 57 |
+| Tasks done correctly | 59 of 59 | 57 of 59 |
 | Constraint violations | 0 | 0 |
-| Average tool calls per task | 4.6 | 4.5 |
-| Reply time, median / 95th percentile | 0.9 s / 2.4 s | 1.1 s / 2.3 s |
-| Average cost per task | $0.0042 | $0.0046 |
+| Average tool calls per task | 4.6 | 4.4 |
+| Reply time, median / 95th percentile | 0.9 s / 2.7 s | 1.5 s / 3.7 s |
+| Average cost per task | $0.0043 | $0.0045 |
 
 - A **violation** is a wrong diet or allergen, a changed address, an order without enough yeses,
   or a passed price limit (unless the person was told first and went on).
-- Failed, plain agent: `hinglish` and `hindi` (answered in English), `S18` (kept asking about the price
-  limit instead of ordering). Its result changes from run to run: 53 to 56 of 57 in our last three.
-- 57 of 57 does not mean that Genie never fails. These tasks also guided its development.
+- Failed, plain agent: `hinglish` (answered in English) and `friends` (listed restaurants, but gave no link).
+- 59 of 59 does not mean that Genie never fails. These tasks also guided its development, and our
+  last four runs had 56 to 59.
 - Answers differ a little from run to run. All conversations are in `backend/evals/results/`.
 
 What the evals changed: the first run had 48 of 56. The model treated the saved budget as a hard limit,
@@ -180,6 +184,12 @@ allergen of the user. The ten riskiest tasks then passed 40 of 40 times.
 The evals were wrong once, too. For "something nice", Genie offered dishes it had never searched for, and that
 counted as a success. With a stricter check, only 2 of 24 tries passed. A clearer rule in the prompt brought
 that to 24 of 24.
+
+The newest failures came from trying replies that are *almost* a yes. After "everyone is done", Genie once
+said "your order is confirmed" although nothing was ordered, and "perfect choice" counted as a yes. Now code
+corrects a false claim and shows the real preview, praise is not a yes, and two new tasks check it. Repeating
+the tasks also showed that `replace_cart` added dishes instead of replacing them. That was our bug, not the
+model's.
 
 ## Put it online
 
