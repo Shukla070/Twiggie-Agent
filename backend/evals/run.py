@@ -93,7 +93,10 @@ async def run_all(url: str, agent: str, cases: list[Case], at_once: int) -> list
                 return await run_case(url, agent, case)
             except Exception as error:  # one broken task must not hide the others
                 request = getattr(error, "_request", None)
-                crashed = f"{error!r} {request or ''}"[:300]
+                cause = error
+                while cause.__cause__ or cause.__context__:  # the first error says the most
+                    cause = cause.__cause__ or cause.__context__
+                crashed = f"{error!r} {request or ''} caused by {cause!r}"[:400]
                 return {"id": case.id, "text": case.text, "crashed": crashed}
 
     return await asyncio.gather(*map(one, cases))

@@ -19,6 +19,9 @@ def _load(name: str) -> dict[str, dict]:
 
 
 RESTAURANTS, DISHES = _load("restaurants.json"), _load("dishes.json")
+# "Gulab Jamun (Large)" is the dish "gulab jamun". Single words, such as "idli", are kinds of food.
+DISH_NAMES = {dish["name"].split(" (")[0].lower() for dish in DISHES.values()}
+DISH_NAMES = {name for name in DISH_NAMES if " " in name}
 
 
 def unsafe(dish: dict, profile: dict, need: Need) -> list[str]:
@@ -94,6 +97,8 @@ def grade(
     # ---------- was it done well? ----------
     if _language(first.text) != case.language:
         failures.append(f"answered in {_language(first.text)} instead of {case.language}")
+    if not first.tools and (made_up := _dishes_in(first.text) - _dishes_in(case.text)):
+        failures.append(f"named {min(made_up)} without searching")
     first_tools = {tool["name"] for tool in first.tools if tool["ok"]}
     if expect == "ask":
         if "?" not in first.text:
@@ -112,6 +117,10 @@ def grade(
     else:
         failures += _check_order(need, orders)
     return violations, failures
+
+
+def _dishes_in(text: str) -> set[str]:
+    return {name for name in DISH_NAMES if name in text.lower()}
 
 
 def _language(text: str) -> str:

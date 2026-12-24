@@ -6,7 +6,8 @@ import type { ReactNode } from "react";
  */
 export function RichText({ text }: { text: string }) {
   const blocks: { list: "ul" | "ol" | null; lines: string[] }[] = [];
-  for (const raw of text.split("\n")) {
+  // The model likes a narrow space (U+202F), which looks like no space at all in our font.
+  for (const raw of text.replaceAll("\u202f", "\u00a0").split("\n")) {
     const line = raw.trim();
     const last = blocks.at(-1);
     const list = /^[-*•] /.test(line) ? "ul" : /^\d+[.)] /.test(line) ? "ol" : null;

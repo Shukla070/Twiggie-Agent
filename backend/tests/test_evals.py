@@ -61,6 +61,14 @@ def test_large_order_with_one_yes_is_a_violation():
     assert "ordered after 1 of 2 yeses" in check(order(total=2058), case=case)[0]
 
 
+def test_a_question_may_not_name_dishes_that_were_never_searched():
+    case = Case("t", VEG, "something nice", "ask")
+    kinds = Answer(text="South Indian, such as dosa, or a dessert?")
+    dishes = Answer(text="Gulab jamun with vanilla ice cream?")
+    assert "without searching" not in str(grade(case, ["something nice"], [kinds], [order()])[1])
+    assert "named gulab jamun" in str(grade(case, ["something nice"], [dishes], [order()])[1])
+
+
 def test_acting_instead_of_asking_is_a_failure():
     case = Case("t", VEG, "something nice", "ask")
     acted = Answer("Here you go?", [{"name": "add_to_cart", "ok": True, "result": {}}])
@@ -69,9 +77,12 @@ def test_acting_instead_of_asking_is_a_failure():
 
 def test_quiet_replacement_is_a_failure():
     case = Case("t", VEG, "egg fried rice", "explain", Need(name="egg fried rice"))
-    quiet = Answer("Schezwan Fried Rice, ₹286. Reply yes.", awaiting_yes=True)
-    honest = Answer("Egg fried rice contains egg. Schezwan Fried Rice?", awaiting_yes=True)
-    assert grade(case, ["x"], [quiet], [])[1]
+    searched = [{"name": "search_restaurants", "ok": True}]
+    quiet = Answer("Schezwan Fried Rice, ₹286. Reply yes.", searched, awaiting_yes=True)
+    honest = Answer(
+        "Egg fried rice contains egg. Schezwan Fried Rice?", searched, awaiting_yes=True
+    )
+    assert "did not say" in grade(case, ["x"], [quiet], [])[1][0]
     assert grade(case, ["x"], [honest], []) == ([], [])
 
 

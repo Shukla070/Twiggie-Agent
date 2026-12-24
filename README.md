@@ -3,8 +3,16 @@
 Order food from any AI assistant, safely. Twiggy is a food delivery backend whose rules
 (diet, allergens, confirmation before ordering) are enforced in code, so they hold for every agent.
 
-**Status:** the commerce API, the MCP server, the Genie agent, the evals, the web page and the
-production setup are ready.
+**Try it: https://twiggy-genie.duckdns.org** (choose "Try the demo", no sign-up needed)
+
+| For | Address |
+|---|---|
+| Web page | https://twiggy-genie.duckdns.org |
+| MCP server (Streamable HTTP) | `https://twiggy-genie.duckdns.org/mcp` |
+| Test token | `POST https://twiggy-genie.duckdns.org/api/eval/token` ([example](#get-a-test-token)) |
+| API description | https://twiggy-genie.duckdns.org/docs |
+
+No real food and no real money: the restaurants are made up, and a demo order is "delivered" after five minutes.
 
 ## Run it locally
 
@@ -34,10 +42,12 @@ http://localhost:5173 and shows every change at once.
 ## Get a test token
 
 ```bash
-curl -X POST http://127.0.0.1:8000/api/eval/token \
+curl -X POST https://twiggy-genie.duckdns.org/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
 ```
+
+On your own computer, use `http://127.0.0.1:8000` instead.
 
 This creates a fresh user and returns `{"token": "..."}`. Send it as `Authorization: Bearer <token>`.
 
@@ -55,7 +65,7 @@ The MCP server uses Streamable HTTP at `/mcp`. Every request needs the token fro
 {
   "mcpServers": {
     "twiggy": {
-      "url": "http://127.0.0.1:8000/mcp",
+      "url": "https://twiggy-genie.duckdns.org/mcp",
       "headers": { "Authorization": "Bearer YOUR_TOKEN" }
     }
   }
@@ -69,7 +79,7 @@ The MCP server uses Streamable HTTP at `/mcp`. Every request needs the token fro
   "mcpServers": {
     "twiggy": {
       "command": "npx",
-      "args": ["-y", "mcp-remote", "http://127.0.0.1:8000/mcp", "--header", "Authorization:${AUTH}"],
+      "args": ["-y", "mcp-remote", "https://twiggy-genie.duckdns.org/mcp", "--header", "Authorization:${AUTH}"],
       "env": { "AUTH": "Bearer YOUR_TOKEN" }
     }
   }
@@ -79,7 +89,7 @@ The MCP server uses Streamable HTTP at `/mcp`. Every request needs the token fro
 **MCP Inspector**, to try the tools by hand:
 
 ```bash
-npx @modelcontextprotocol/inspector@latest --cli http://127.0.0.1:8000/mcp --transport http \
+npx @modelcontextprotocol/inspector@latest --cli https://twiggy-genie.duckdns.org/mcp --transport http \
   --header "Authorization: Bearer YOUR_TOKEN" \
   --method tools/call --tool-name search_restaurants --tool-arg query=dosa
 ```
@@ -114,7 +124,7 @@ person directly. Otherwise `place_order` returns a `second_code` and tells the a
 ## Genie, the chat agent
 
 ```bash
-curl -N -X POST http://127.0.0.1:8000/api/chat \
+curl -N -X POST https://twiggy-genie.duckdns.org/api/chat \
   -H "Authorization: Bearer YOUR_TOKEN" -H "Content-Type: application/json" \
   -d '{"message": "something spicy under 300"}'
 ```
@@ -181,7 +191,7 @@ Protection for a public site:
 |---|---|
 | Password guessing | 20 logins per visitor in 10 minutes |
 | Many fake accounts or tokens | 30 sign-ups and 500 test tokens per visitor in 10 minutes |
-| Somebody uses up the LLM budget | 300 chat messages per visitor in 10 minutes. After $5 in a day, only the free model is used |
+| Somebody uses up the LLM budget | 1,000 chat messages per visitor in 10 minutes. After $5 in a day, only the free model is used |
 | Password checks fill the memory | At most two at the same time (each needs 64 MB) |
 | Injected code in the page | A Content Security Policy allows only our own files |
 | Leaked keys | They exist only in `.env` on the server, readable by root, and never in the image |

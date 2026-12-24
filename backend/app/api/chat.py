@@ -69,7 +69,7 @@ def _refuse_if_busy(user: User) -> None:
         raise Conflict("still_answering", "Genie is still answering your last message.")
 
 
-@router.post("", dependencies=[Depends(Limit("chat", 300))])
+@router.post("", dependencies=[Depends(Limit("chat", 1000))])
 async def send(
     body: ChatIn, user: CurrentUser, authorization: Annotated[str | None, Header()] = None
 ) -> StreamingResponse:
