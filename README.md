@@ -125,6 +125,8 @@ person directly. Otherwise `place_order` returns a `second_code` and tells the a
   enters their own diet and allergies, and only sees dishes that are safe for them. You see their choices
   live, and only you can place the order.
 - After ordering, the ticket follows the order live (server-sent events). Demo orders take 5 minutes.
+- Genie remembers past orders: most ordered dishes, favourite cuisine and usual spice level. After your first
+  order, try "my usual please".
 - Talk in English, Hindi or Hinglish. The microphone uses speech recognition of the browser, so it
   only shows up where the browser has it, such as Chrome.
 - "Connect" creates a token to use the same account from another AI app.
