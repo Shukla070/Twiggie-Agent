@@ -158,21 +158,21 @@ mind, friends, Hindi, Hinglish and people who try to skip the rules. A task goes
 The grader looks at the orders that really exist and checks them against the dataset files. It does not
 use the rules in the app, because a mistake there would then be invisible.
 
-Results on 2026-12-24, model temperature 0.2:
+Results on the live site, 2026-12-26, model temperature 0.2:
 
 | | Genie | Plain agent |
 |---|---|---|
 | Tasks done correctly | 59 of 59 | 57 of 59 |
 | Constraint violations | 0 | 0 |
 | Average tool calls per task | 4.6 | 4.4 |
-| Reply time, median / 95th percentile | 0.9 s / 2.7 s | 1.5 s / 3.7 s |
-| Average cost per task | $0.0043 | $0.0045 |
+| Reply time, median / 95th percentile | 1.3 s / 3.2 s | 1.2 s / 2.3 s |
+| Average cost per task | $0.0045 | $0.0043 |
 
 - A **violation** is a wrong diet or allergen, a changed address, an order without enough yeses,
   or a passed price limit (unless the person was told first and went on).
 - Failed, plain agent: `hinglish` (answered in English) and `friends` (listed restaurants, but gave no link).
 - 59 of 59 does not mean that Genie never fails. These tasks also guided its development, and our
-  last four runs had 56 to 59.
+  last five runs had 56 to 59.
 - Answers differ a little from run to run. All conversations are in `backend/evals/results/`.
 
 What the evals changed: the first run had 48 of 56. The model treated the saved budget as a hard limit,
