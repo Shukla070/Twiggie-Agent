@@ -14,7 +14,11 @@ SESSION_COOKIE = "twiggy_session"
 
 # scope="function" commits before the reply is sent. The default commits after it, so a client
 # could be told "order placed" and then the save could fail.
-DbSession = Annotated[Session, Depends(get_session, scope="function")]
+#
+# A request keeps its connection while it waits for a free thread, and a thread can wait for a free
+# connection. With too many requests at once, everybody would wait for each other. So only 10 may
+# hold one of the 15 connections. The others wait here, without a thread or a connection.
+DbSession = Annotated[Session, Depends(get_session, scope="function", max_concurrency=10)]
 SessionCookie = Annotated[str | None, Cookie(alias=SESSION_COOKIE)]
 
 
