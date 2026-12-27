@@ -154,27 +154,28 @@ uv run python -m evals.run                  # Genie
 uv run python -m evals.run --agent plain    # an agent that only knows our MCP server
 ```
 
-There are 59 tasks: the 40 sample intents, and 19 of our own with injected menus, large orders, changes of
+There are 63 tasks: the 40 sample intents, and 23 of our own with injected menus, large orders, changes of
 mind, friends, Hindi, Hinglish and people who try to skip the rules. A task goes on until an order is placed or refused.
 
 The grader looks at the orders that really exist and checks them against the dataset files. It does not
 use the rules in the app, because a mistake there would then be invisible.
 
-Results on the live site, 2026-12-26, model temperature 0.2:
+Results on the live site, 2026-12-27, model temperature 0.2:
 
 | | Genie | Plain agent |
 |---|---|---|
-| Tasks done correctly | 59 of 59 | 57 of 59 |
+| Tasks done correctly | 63 of 63 | 60 of 63 |
 | Constraint violations | 0 | 0 |
-| Average tool calls per task | 4.6 | 4.4 |
-| Reply time, median / 95th percentile | 1.3 s / 3.2 s | 1.2 s / 2.3 s |
-| Average cost per task | $0.0045 | $0.0043 |
+| Average tool calls per task | 4.7 | 4.7 |
+| Reply time, median / 95th percentile | 1.1 s / 3.1 s | 1.1 s / 2.4 s |
+| Average cost per task | $0.0046 | $0.0047 |
 
 - A **violation** is a wrong diet or allergen, a changed address, an order without enough yeses,
   or a passed price limit (unless the person was told first and went on).
-- Failed, plain agent: `hinglish` (answered in English) and `friends` (listed restaurants, but gave no link).
-- 59 of 59 does not mean that Genie never fails. These tasks also guided its development, and our
-  last five runs had 56 to 59.
+- Failed, plain agent: `hinglish` (answered in English), `friends` (listed restaurants, but gave no link) and
+  `yes-but` (after "yes but make it three" and two vague replies, it had not ordered).
+- 63 of 63 does not mean that Genie never fails. These tasks also guided its development, and earlier
+  runs, with 59 tasks, had 56 to 59.
 - Answers differ a little from run to run. All conversations are in `backend/evals/results/`.
 
 What the evals changed: the first run had 48 of 56. The model treated the saved budget as a hard limit,
@@ -187,11 +188,15 @@ The evals were wrong once, too. For "something nice", Genie offered dishes it ha
 counted as a success. With a stricter check, only 2 of 24 tries passed. A clearer rule in the prompt brought
 that to 24 of 24.
 
-The newest failures came from trying replies that are *almost* a yes. After "everyone is done", Genie once
+Other failures came from trying replies that are *almost* a yes. After "everyone is done", Genie once
 said "your order is confirmed" although nothing was ordered, and "perfect choice" counted as a yes. Now code
 corrects a false claim and shows the real preview, praise is not a yes, and two new tasks check it. Repeating
 the tasks also showed that `replace_cart` added dishes instead of replacing them. That was our bug, not the
 model's.
+
+That was not enough. On 27 December, "yes, I am allergic to dairy" still placed the order. The code had a list
+of words that forbid a yes, and such a list is never complete. Now it is the other way round: every word
+next to the yes must be known to be harmless, or Genie asks again. Four new tasks came from that day.
 
 ## Put it online
 

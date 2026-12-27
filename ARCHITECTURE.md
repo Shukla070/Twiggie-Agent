@@ -172,7 +172,7 @@ restart can't leave an order stuck. The page gets every change pushed as a serve
 
 ## Evals
 
-Tests check code, and evals check behaviour. 59 tasks run against two agents:
+Tests check code, and evals check behaviour. 63 tasks run against two agents:
 
 - **Genie**, through its chat API.
 - **A plain agent** that knows only what our MCP server tells it. It stands for the agents of other people.
