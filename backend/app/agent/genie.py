@@ -45,12 +45,20 @@ NOT_A_PLAIN_YES = (
     "\n\n(Note from the app: this was not a plain yes, so NOTHING IS ORDERED, and you can't order. "
     "Do or answer what else they said. Then call preview_order and ask them to reply yes.)"
 )
+NO_PREVIEW = (
+    "\n\n(Note from the app: there was no preview before this, so this yes ORDERS NOTHING. If you "
+    "had offered a dish, add it unless it is in the cart, call preview_order and ask for a yes to "
+    "that. If you had asked something else, go on with that.)"
+)
 ASKS_FOR_MORE = re.compile(r"\b(else|others?|another|more|besides?|different|aur)\b|और", re.I)
 SEARCH_AGAIN = (
     "\n\n(Note from the app: if they want to see more dishes, search again first. Name only dishes "
     "that are in a search or menu result which you can still see.)"
 )
 CORRECTION = "\n\nSorry, that was wrong: **nothing is ordered yet**. This still needs your yes."
+NO_ORDER = (
+    "\n\nSorry, that was wrong: **nothing was ordered in this chat**, and your cart is empty."
+)
 
 Emit = Callable[[dict], None]
 
@@ -108,6 +116,8 @@ class Turn:
         note = ""
         if self.preview_lapsed and has_a_yes(self.text):
             note = NOT_A_PLAIN_YES
+        elif preview is None and has_a_yes(self.text):
+            note = NO_PREVIEW
         elif ASKS_FOR_MORE.search(self.text):
             note = SEARCH_AGAIN
         asked = {"role": "user", "content": self.text + note}
@@ -132,9 +142,11 @@ class Turn:
                     reply["content"] = STUCK
                     self.emit({"type": "text", "text": STUCK})
                 if self._claims_a_false_order(reply["content"]):
-                    reply["content"] += CORRECTION
-                    self.emit({"type": "text", "text": CORRECTION})
-                    await self._make_the_preview_real()
+                    correction = CORRECTION if self._something_waits() else NO_ORDER
+                    reply["content"] += correction
+                    self.emit({"type": "text", "text": correction})
+                    if self._something_waits():
+                        await self._make_the_preview_real()
                 elif self._shows_a_preview(reply["content"]):
                     await self._make_the_preview_real()
                 break
@@ -225,11 +237,19 @@ class Turn:
             self.cart.items and about_the_cart and self.new_preview is None
         )
 
+    def _something_waits(self) -> bool:
+        return bool(self.cart.items or self.cart_changed)
+
     def _claims_a_false_order(self, text: str) -> bool:
-        """Does the model say it is ordered, while the dishes are still waiting in the cart?"""
-        if self.placed or not (self.cart.items or self.cart_changed):
+        """Does the model say it is ordered, although it is not?"""
+        if self.placed:
             return False
         real = " ".join(m["content"] for m in self.state.messages if m["role"] == "tool")
+        if not self._something_waits():
+            # It may talk about an order from before. Without any order in this chat, it is false.
+            if ORDER_ID.search(real) or ASKS_FOR_YES.search(text):
+                return False
+            return bool(SAYS_IT_IS_ORDERED.search(text) or ORDER_ID.search(text))
         if any(order_id not in real for order_id in ORDER_ID.findall(text)):
             return True  # an invented order id, whatever the language around it
         asks = ASKS_FOR_YES.search(text)

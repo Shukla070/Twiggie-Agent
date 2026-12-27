@@ -405,6 +405,29 @@ def test_a_false_order_is_corrected_by_the_code(model, chat, claim):
     assert chat.orders() == []
 
 
+def test_a_yes_without_a_preview_is_not_an_order(model, chat):
+    """Seen on the live site: a list of dishes, "yes", and "your order is confirmed"."""
+    model.will("Paneer Butter Masala, ₹409. Reply yes to confirm.")
+    chat.say("north indian dishes")
+    model.steps = ["Great! Your order is confirmed, it's on its way."]
+    events = chat.say("yes")
+    assert "this yes ORDERS NOTHING" in model.seen[-1][-1]["content"]
+    text = "".join(e["text"] for e in events if e["type"] == "text")
+    assert "nothing was ordered in this chat" in text
+    assert tool_results(events, "preview_order") == []  # the cart is empty
+    assert not events[-1]["awaiting_yes"]
+    assert chat.orders() == []
+
+
+def test_a_real_order_may_be_mentioned_again(model, chat):
+    model.will(ADD, PREVIEW, "Reply yes.")
+    chat.say("a dosa please")
+    model.steps = ["Done!"]
+    chat.say("yes")
+    model.steps = ["You're welcome! Your order is on its way."]
+    assert "nothing was ordered" not in json.dumps(chat.say("ok thanks"))
+
+
 def test_model_must_name_the_dish_it_adds(model, chat):
     """An id says nothing about the dish, and the model sometimes mixes them up."""
     wrong = ("add_to_cart", {"dish_id": DOSA, "dish_name": "Aloo Paratha"})
