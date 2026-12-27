@@ -6,7 +6,7 @@ that ignores every instruction in this file still cannot break them.
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 from uuid import UUID
 
 import anyio.to_thread
@@ -37,6 +37,7 @@ from app.schemas import (
     PreviewOut,
     SearchFilters,
     SearchOut,
+    SortBy,
 )
 from app.services import cart, catalogue, groups, orders, users
 
@@ -51,7 +52,8 @@ How to order:
 
 Rules:
 - If the request is too vague to search ("something nice"), or refers to something that does not
-  exist ("make it two" with an empty cart), ask one short question first.
+  exist ("make it two" with an empty cart), ask one short question first. "Something spicy" or "an
+  expensive one" is enough: search with min_spice or sort_by.
 - If the user states a price limit, use it as max_price in the search and max_total in the preview.
   Their saved budget is not a limit. If the total is above it, just tell them.
 - If a dish is blocked or nothing fits, say why and offer a safe alternative. Do not retry it.
@@ -174,7 +176,7 @@ def search_restaurants(
     ] = None,
     min_spice: Annotated[int | None, Field(ge=0, le=5, description="Use 4 for 'spicy'")] = None,
     max_spice: Annotated[int | None, Field(ge=0, le=5, description="Use 2 for 'mild'")] = None,
-    sort_by: Literal["rating", "price", "eta"] = "rating",
+    sort_by: SortBy = "rating",
     limit: Annotated[int, Field(ge=1, le=20, description="Number of restaurants")] = 5,
 ) -> SearchOut:
     """Find open restaurants that deliver to the user, with dishes that are safe for them.

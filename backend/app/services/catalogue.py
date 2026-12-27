@@ -168,6 +168,7 @@ def search(session: Session, user: User, filters: SearchFilters) -> SearchOut:
     dish_key = {
         "rating": lambda d: (-d.rating, d.price),
         "price": lambda d: (d.price, -d.rating),
+        "price_high": lambda d: (-d.price, -d.rating),
         "eta": lambda d: (d.eta_minutes, -d.rating),
     }[filters.sort_by]
     hits = []

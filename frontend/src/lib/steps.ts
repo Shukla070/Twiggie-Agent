@@ -16,6 +16,8 @@ function searchLimits(a: Step["arguments"]): string {
     has(a.min_spice) && Number(a.min_spice) > 0 && `spice ${a.min_spice}+`,
     has(a.max_spice) && Number(a.max_spice) < 5 && `spice up to ${a.max_spice}`,
     has(a.min_rating) && Number(a.min_rating) > 0 && `rated ${a.min_rating}+`,
+    a.sort_by === "price" && "cheapest first",
+    a.sort_by === "price_high" && "most expensive first",
     has(a.avoid_allergens) && `no ${[a.avoid_allergens].flat().join(", ").replaceAll("_", " ")}`,
   ].filter(Boolean);
   return limits.length ? `, ${limits.join(", ")}` : "";

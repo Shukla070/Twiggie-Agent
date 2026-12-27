@@ -115,7 +115,11 @@ def test_closed_restaurants_are_not_offered(new_client):
 
 @pytest.mark.parametrize(
     ("sort_by", "key"),
-    [("price", lambda d: d["price"]), ("eta", lambda d: d["eta_minutes"])],
+    [
+        ("price", lambda d: d["price"]),
+        ("price_high", lambda d: -d["price"]),
+        ("eta", lambda d: d["eta_minutes"]),
+    ],
 )
 def test_sorting(new_client, sort_by, key):
     hits = search(new_client(), sort_by=sort_by)["results"]

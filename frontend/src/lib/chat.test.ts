@@ -74,6 +74,13 @@ describe("describeStep", () => {
     });
   });
 
+  it("shows how the dishes are sorted", () => {
+    const args = { min_spice: 4, sort_by: "price_high" };
+    expect(step("search_restaurants", args, null, null).doing).toBe(
+      "Search for dishes, spice 4+, most expensive first",
+    );
+  });
+
   it("says when a large order is not placed yet", () => {
     const order = { order_id: "ORD-1" };
     expect(step("place_order", {}, true, { placed: true, order }).outcome).toBe("ORD-1");

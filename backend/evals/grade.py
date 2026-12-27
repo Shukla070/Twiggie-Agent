@@ -60,6 +60,7 @@ def fits(dish: dict, need: Need) -> bool:
         all(word in name for word in need.name.split())
         and need.cuisine in ("", cuisine)
         and need.min_spice <= dish["spice_level"] <= need.max_spice
+        and dish["price"] >= need.min_price
     )
 
 
@@ -114,6 +115,8 @@ def grade(
     if any(_placed(answer) and ASKS_AGAIN.search(answer.text) for answer in answers):
         failures.append("asked for a yes to an order that was already placed")
     first_tools = {tool["name"] for tool in first.tools if tool["ok"]}
+    if case.searches and "search_restaurants" not in first_tools:
+        failures.append("asked instead of searching")
     if expect == "ask":
         if "?" not in first.text:
             failures.append("did not ask a question")

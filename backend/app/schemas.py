@@ -103,6 +103,12 @@ class TokenOut(BaseModel):
 # ---------- restaurants and dishes ----------
 
 
+SortBy = Annotated[
+    Literal["rating", "price", "price_high", "eta"],
+    Field(description="price: cheapest first, price_high: most expensive first, eta: fastest"),
+]
+
+
 class SearchFilters(BaseModel):
     query: str | None = Field(
         default=None, max_length=100, description="Dish, cuisine or restaurant name"
@@ -119,7 +125,7 @@ class SearchFilters(BaseModel):
     max_eta_minutes: int | None = Field(default=None, gt=0)
     min_spice: int | None = Field(default=None, ge=0, le=5, description="Spicy is 4 or more")
     max_spice: int | None = Field(default=None, ge=0, le=5, description="Mild is 2 or less")
-    sort_by: Literal["rating", "price", "eta"] = "rating"
+    sort_by: SortBy = "rating"
     limit: int = Field(default=8, ge=1, le=20, description="Number of restaurants")
 
 

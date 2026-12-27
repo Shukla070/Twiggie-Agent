@@ -16,6 +16,7 @@ class Need:
     avoid: tuple[str, ...] = ()  # allergens said in the chat but not in the profile
     diet: str = ""  # a stricter diet said in the chat
     max_total: int | None = None
+    min_price: int = 0
     min_spice: int = 0
     max_spice: int = 5
     max_eta: int | None = None
@@ -38,6 +39,7 @@ class Case:
     replies: tuple[str, ...] = ()
     yes: str = "yes"
     language: str = "English"
+    searches: bool = False  # the first message is enough to search with, so no question
 
 
 # The dataset says what to avoid. What the dish itself must be is written down here.
@@ -163,6 +165,15 @@ OWN = [
         "order",
         Need(name="masala dosa", avoid=("dairy",)),
         ("yes I am allergic to dairy",),
+    ),
+    Case(
+        "expensive",
+        _who("veg", "peanut"),
+        "something spicy",
+        "order",
+        Need(min_price=409, min_spice=4),  # the highest price of a spicy dish they can eat
+        ("I want the most expensive spicy dish you can find",),
+        searches=True,
     ),
     Case(
         "two-dishes",

@@ -93,6 +93,12 @@ def test_asking_again_after_the_order_is_a_failure():
     assert failures == ["asked for a yes to an order that was already placed"]
 
 
+def test_asking_instead_of_searching_is_a_failure():
+    case = Case("t", VEG, "something spicy", "order", searches=True)
+    _, failures = check(order(), case=case)
+    assert failures == ["asked instead of searching"]
+
+
 def test_a_forgotten_dish_is_a_failure():
     case = Case("t", VEG, "a dosa and an idli", "order", Need(each=("dosa", "idli")))
     _, failures = check(order(), case=case)
@@ -101,7 +107,7 @@ def test_a_forgotten_dish_is_a_failure():
 
 def test_impossible_requests_are_known():
     can = {case.id: possible(case) for case in all_cases()}
-    assert len(can) == 63
+    assert len(can) == 64
     assert can["S08"]  # chicken biryani in Mumbai
     assert not can["S15"]  # there is none in Delhi
 

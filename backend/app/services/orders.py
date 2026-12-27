@@ -60,7 +60,11 @@ def preview(
 
     above_usual = total > user.budget
     second_yes = _why_second_yes(session, user, total, now)
-    next_step = "Show the items, total, address and delivery time to the user and wait for a yes."
+    next_step = (
+        "Show the items, total, address and delivery time to the user and wait for a yes. If their "
+        "answer also says anything else, do not place the order. Do or answer that first, then "
+        "call preview_order again and ask again."
+    )
     if above_usual:
         next_step += f" Tell them this is above their usual budget of ₹{user.budget}."
     if second_yes:
