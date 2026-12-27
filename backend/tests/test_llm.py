@@ -80,7 +80,7 @@ async def test_no_provider(monkeypatch):
 async def test_prompt_points_out_an_allergen_in_the_message(message, warned):
     user = Obj(diet="nonveg", allergens=["egg"], budget=500, city="Pune")
     prompt = system_prompt(user, message, datetime(2026, 12, 23, 20), EMPTY_CART, None)
-    assert ("Their message mentions egg" in prompt) == warned
+    assert ("allergic to egg, which their message mentions" in prompt) == warned
 
 
 @pytest.mark.parametrize(

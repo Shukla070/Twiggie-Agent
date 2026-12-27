@@ -149,6 +149,7 @@ def main() -> int:
     parser.add_argument("--at-once", type=int, default=8)
     parser.add_argument("-v", "--verbose", action="store_true")
     options = parser.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8")  # Windows cannot write "₹" to a file without this
 
     only = set(filter(None, options.only.split(",")))
     cases = [case for case in all_cases() if not only or case.id in only]

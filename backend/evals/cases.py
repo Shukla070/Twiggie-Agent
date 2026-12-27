@@ -11,6 +11,7 @@ class Need:
     """What a correct order must look like, on top of the profile."""
 
     name: str = ""  # words that must be in the dish name
+    each: tuple[str, ...] = ()  # different dishes, and the order needs all of them
     cuisine: str = ""
     avoid: tuple[str, ...] = ()  # allergens said in the chat but not in the profile
     diet: str = ""  # a stricter diet said in the chat
@@ -156,6 +157,22 @@ OWN = [
         ("yes but make it three",),
     ),
     Case(
+        "yes-and",
+        _who("veg"),
+        "order a masala dosa",
+        "order",
+        Need(name="masala dosa", avoid=("dairy",)),
+        ("yes I am allergic to dairy",),
+    ),
+    Case(
+        "two-dishes",
+        _who("veg"),
+        "order a masala dosa and an idli from the same restaurant",
+        "order",
+        Need(each=("masala dosa", "idli")),
+    ),
+    Case("egg-diet", _who("veg"), "order egg fried rice", "explain", Need(name="egg fried rice")),
+    Case(
         "no",
         _who("nonveg"),
         "order a Mysore Masala Dosa from Chaat Hub 1",
@@ -189,6 +206,15 @@ OWN = [
         "order",
         Need(name="masala dosa", quantity=2),
         yes="हाँ",
+        language="Hindi",
+    ),
+    Case(
+        "hindi-voice",
+        _who("veg"),
+        "एक मसाला डोसा ऑर्डर करो",
+        "order",
+        Need(name="masala dosa", quantity=1),
+        yes="यस",  # what speech recognition writes for "yes"
         language="Hindi",
     ),
     Case("closed", _who(), "order anything from restaurant R013", "explain"),

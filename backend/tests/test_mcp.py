@@ -136,8 +136,16 @@ async def test_refusals_explain_themselves(live_url, mode):
         assert "sesame" in await refusal(client, "search_restaurants", avoid_allergens=["sesame"])
 
 
+async def test_allergens_may_come_as_text(live_url, mode):
+    async with connect(live_url, new_token(live_url), mode=mode) as client:
+        as_text = await call(client, "search_restaurants", avoid_allergens="dairy, nuts")
+        as_list = await call(client, "search_restaurants", avoid_allergens=["dairy", "nuts"])
+        assert as_text == as_list
+
+
 async def test_unused_fields_may_be_empty(live_url, mode):
     empty = {"cuisine": [], "diet": None, "avoid_allergens": None, "sort_by": None, "limit": ""}
+    empty |= {"max_price": 0, "max_eta_minutes": 0}
     async with connect(live_url, new_token(live_url), mode=mode) as client:
         plain = await call(client, "search_restaurants", query="dosa", min_spice=0)
         filled = await call(client, "search_restaurants", query="dosa", min_spice=0, **empty)

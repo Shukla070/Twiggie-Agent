@@ -17,9 +17,9 @@ import httpx2
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
-from app.agent.consent import is_yes
+from app.agent.consent import has_a_yes, is_yes
 from app.agent.llm import ModelUnavailable, Usage, arguments_of, ask, assistant_message
-from app.agent.prompt import mentioned_allergens, system_prompt, wants_group_order
+from app.agent.prompt import cannot_eat, system_prompt, wants_group_order
 from app.config import settings
 from app.models import User
 from app.schemas import CartOut
@@ -33,8 +33,17 @@ CART_CHANGES = ("add_to_cart", "update_cart_item")
 ASKS_FOR_YES = re.compile("yes|haan|हाँ|हां", re.IGNORECASE)
 SAYS_IT_IS_ORDERED = re.compile(
     r"order(ed)?( is| has been| was|['’]s)?( now| all| also)? (confirmed|placed|on (its|the) way)"
-    r"|(order|confirm|place)\w* ho (gaya|chuka)|ऑर्डर (कन्फर्म |प्लेस )?हो (गया|चुका)",
+    r"|order (for|from|of) [^.!?\n]{0,90} (is|has been) (now )?(confirmed|placed)|order is all set"
+    r"|(placed|confirmed) (your|the) order|(order|confirm|place)\w* ho (gaya|chuka)"
+    r"|ऑर्डर((?!नहीं)[^।!.\n]){0,40}(हो (गया|चुका)|(दिया|रखा) गया)",
     re.IGNORECASE,
+)
+SAYS_IT_ORDERS_NOW = re.compile(r"I(['’]ll| will)[^.!?\n]* place (your|the|it\b)", re.IGNORECASE)
+ORDER_ID = re.compile(r"ORD\W{0,3}(\w*\d\w*)")  # models like to write a longer dash
+# Shown to the model right behind the message. In the system prompt it was mostly ignored.
+NOT_A_PLAIN_YES = (
+    "\n\n(Note from the app: this was not a plain yes, so NOTHING IS ORDERED, and you can't order. "
+    "Do or answer what else they said. Then call preview_order and ask them to reply yes.)"
 )
 CORRECTION = "\n\nSorry, that was wrong: **nothing is ordered yet**. This still needs your yes."
 
@@ -65,6 +74,7 @@ class Turn:
     cart_changed: bool = False  # since the last preview
     preview_lapsed: bool = False  # there was one, but this message is not a yes to it
     placed: bool = False  # an order, in this turn
+    looked_at_order: bool = False  # a real one, so "it is on its way" is true
     not_found: list[str] = field(default_factory=list)  # dishes and restaurants that do not exist
 
     async def run(self, system: str) -> None:
@@ -81,18 +91,24 @@ class Turn:
             if tool.name != "place_order"
         ]
         messages = self.state.messages
+        position = len(messages)
         messages.append({"role": "user", "content": self.text})
 
         # A yes only counts for the preview in the last message, and only once.
         preview, self.state.preview = self.state.preview, None
-        if preview and is_yes(self.text):
+        if preview and is_yes(self.text, " ".join(item.name for item in self.cart.items)):
             await self._order_what_was_shown(preview)
         elif preview:
             self.preview_lapsed = True
+        note = NOT_A_PLAIN_YES if self.preview_lapsed and has_a_yes(self.text) else ""
+        asked = {"role": "user", "content": self.text + note}
 
         for step in range(1, MAX_STEPS + 1):
             reply = await ask(
-                [{"role": "system", "content": system}, *shorten(messages)],
+                [
+                    {"role": "system", "content": system},
+                    *shorten([*messages[:position], asked, *messages[position + 1 :]]),
+                ],
                 tools,
                 self.usage,
                 on_text=lambda text: self.emit({"type": "text", "text": text}),
@@ -136,6 +152,8 @@ class Turn:
                 self.not_found.append(str(arguments.get("query") or arguments.get("cuisine")))
             if not ok and "[restaurant_not_found]" in result:
                 self.not_found.append(str(arguments.get("restaurant_id")))
+            if ok and name in ("track_order", "cancel_order"):
+                self.looked_at_order = True
             if ok and name == "preview_order":
                 # The model does not need it, and once showed it to a user as the order id.
                 self.new_preview = {"confirmation_id": result.pop("confirmation_id")}
@@ -155,7 +173,8 @@ class Turn:
             message["content"] += (
                 "\nThe user wants friends to choose too. Call start_group_order now, not a preview."
                 if wants_group_order(self.text)
-                else "\nThe user has not confirmed this. Call preview_order before you answer them."
+                else "\nIf the user named another dish too, add that one now. The user has not "
+                "confirmed this. Call preview_order before you answer them."
             )
         if ok and name == "preview_order":
             message["content"] += self._what_to_explain()
@@ -164,10 +183,7 @@ class Turn:
     def _what_to_explain(self) -> str:
         """Models tend to swap a dish without a word. A note right before they write prevents it."""
         reasons = [f"no exact match was found for '{query}'" for query in self.not_found]
-        reasons += [
-            f"the user is allergic to {allergen}, which their message mentions"
-            for allergen in mentioned_allergens(self.user, self.text)
-        ]
+        reasons += cannot_eat(self.user, self.text)
         if not reasons:
             return ""
         return (
@@ -202,12 +218,25 @@ class Turn:
 
     def _claims_a_false_order(self, text: str) -> bool:
         """Does the model say it is ordered, while the dishes are still waiting in the cart?"""
-        waiting = (self.cart.items or self.cart_changed) and not self.placed
-        previewed = self.new_preview is not None and not self.cart_changed
-        return bool(waiting and not previewed and SAYS_IT_IS_ORDERED.search(text))
+        if self.placed or not (self.cart.items or self.cart_changed):
+            return False
+        real = " ".join(m["content"] for m in self.state.messages if m["role"] == "tool")
+        if any(order_id not in real for order_id in ORDER_ID.findall(text)):
+            return True  # an invented order id, whatever the language around it
+        asks = ASKS_FOR_YES.search(text)
+        if self.looked_at_order or (asks and self._preview_is_real()):
+            return False
+        return bool(
+            SAYS_IT_IS_ORDERED.search(text) or (not asks and SAYS_IT_ORDERS_NOW.search(text))
+        )
+
+    def _preview_is_real(self) -> bool:
+        return self.new_preview is not None and not self.cart_changed
 
     async def _make_the_preview_real(self) -> None:
         """The model wrote as if there was a preview, but forgot to call preview_order."""
+        if self._preview_is_real():
+            return
         call = {"id": f"preview_{len(self.state.messages)}", "name": "preview_order"}
         request = assistant_message("", [{**call, "arguments": "{}"}])
         self.state.messages += [request, await self._run_tool(request["tool_calls"][0])]

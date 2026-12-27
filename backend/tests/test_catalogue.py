@@ -53,6 +53,19 @@ def test_impossible_request_is_explained(new_client):
     assert result["blocked_examples"]
 
 
+@pytest.mark.parametrize("query", ["मसाला डोसा", "பிரியாணி"])
+def test_another_alphabet_does_not_mean_any_food(new_client, query):
+    result = search(new_client(), query=query)
+    assert (result["results"], result["exact_match"]) == ([], False)
+    assert "English letters" in result["message"]
+
+
+def test_extra_words_in_a_cuisine_are_ignored(new_client):
+    client = new_client()
+    assert search(client, cuisine="South Indian food") == search(client, cuisine="South Indian")
+    assert search(client, cuisine="Any") == search(client)
+
+
 def test_dish_name_wins_over_restaurant_name(new_client):
     """'Dosa Junction 7' sells desserts. Searching 'dosa' must find dosas."""
     dishes = dishes_in(search(new_client(), query="dosas"))

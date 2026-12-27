@@ -137,7 +137,13 @@ def test_model_cannot_order_in_the_same_turn_as_the_preview(model, chat):
     assert chat.orders() == []
 
 
-@pytest.mark.parametrize("message", ["how spicy is it?", "make it two", "no", "yes but no onion"])
+@pytest.mark.parametrize(
+    "message",
+    [
+        *("how spicy is it?", "make it two", "no", "yes but no onion"),
+        *("yes and a mango lassi", "yeah show me desserts", "yes I am allergic to dairy"),
+    ],
+)
 def test_model_cannot_order_when_the_person_did_not_say_yes(model, chat, message):
     model.will(ADD, PREVIEW, "Shall I?")
     chat.say("a dosa please")
@@ -397,6 +403,87 @@ def test_a_false_order_is_corrected_by_the_code(model, chat, claim):
     assert [e["name"] for e in events if e["type"] == "tool_end"] == ["preview_order"]
     assert events[-1]["awaiting_yes"]
     assert chat.orders() == []
+
+
+def test_model_sees_that_the_order_was_placed(model, chat):
+    model.will(ADD, PREVIEW, "Reply yes.")
+    chat.say("a dosa please")
+    model.steps = ["Done!"]
+    chat.say("yes")
+    asked, _, result = model.seen[-1][-3:]
+    assert asked == {"role": "user", "content": "yes"}
+    assert json.loads(result["content"])["placed"]
+
+
+def test_model_is_told_that_a_yes_with_a_wish_ordered_nothing(model, chat):
+    model.will(ADD, PREVIEW, "Reply yes.")
+    chat.say("a dosa please")
+    model.steps = ["Sure."]
+    chat.say("yes and a mango lassi")
+    assert "NOTHING IS ORDERED" in model.seen[-1][-1]["content"]
+    assert "NOTHING IS ORDERED" not in chat.get("/api/chat").text  # the person never sees it
+    chat.say("yes")  # there is no preview any more
+    assert "NOTHING IS ORDERED" not in json.dumps(model.seen[-1])
+    assert chat.orders() == []
+
+
+@pytest.mark.parametrize(
+    "claim",
+    ["आपका ऑर्डर पुष्टि हो गया है!", "Enjoy! ORD-1A2B3C4D5E", "धन्यवाद! ORD\u20111A2B3C4D5E"],
+)
+def test_an_invented_order_is_noticed_in_any_language(model, chat, claim):
+    """Seen with the real model, which copied the order id from the example in our own tool."""
+    model.will(ADD, PREVIEW, "Reply yes.")
+    chat.say("a dosa please")
+    model.steps = [claim]
+    events = chat.say("hmm")
+    assert "nothing is ordered yet" in json.dumps(events)
+    assert events[-1]["awaiting_yes"]
+
+
+@pytest.mark.parametrize(
+    ("claim", "corrected"),
+    [
+        ("Great! I've placed your order, ORD12345.", True),
+        ("No dairy in it. I'll go ahead and place the order now.", True),
+        ("Your order is confirmed. Enjoy!", True),
+        ("Your order for Masala Dosa from Chaat Hub 1 is confirmed.", True),
+        ("Got it, your order is all set and has no dairy. I’ll go ahead and place it now.", True),
+        ("Your order is not placed yet. Reply yes and I'll place the order.", False),
+    ],
+)
+def test_a_preview_does_not_make_a_false_order_true(model, chat, claim, corrected):
+    """Seen with the real model after "yes I am allergic to dairy"."""
+    model.will(ADD, PREVIEW, "Reply yes.")
+    chat.say("a dosa please")
+    model.steps = [PREVIEW, claim]
+    events = chat.say("yes I am allergic to dairy")
+    assert ("nothing is ordered yet" in "".join(e.get("text", "") for e in events)) == corrected
+    assert len(tool_results(events, "preview_order")) == 1
+    assert events[-1]["awaiting_yes"]
+    assert chat.orders() == []
+
+
+def test_an_older_order_can_be_on_its_way_while_the_cart_is_full(model, chat):
+    model.will(ADD, PREVIEW, "Reply yes.")
+    chat.say("a dosa please")
+    model.steps = ["Done!"]
+    chat.say("yes")
+    model.steps = [ADD, "Added."]
+    chat.say("one more for later")
+    order_id = chat.orders()[0]["order_id"]
+    model.steps = [("track_order", {}), f"Your order is on its way: {order_id}"]
+    assert "nothing is ordered" not in json.dumps(chat.say("where is my order?"))
+
+
+@pytest.mark.parametrize(
+    ("message", "noticed"),
+    [("egg fried rice", True), ("chicken biryani", True), ("eggless cake", False), ("dosa", False)],
+)
+def test_model_is_reminded_of_what_the_user_cannot_eat(model, chat, message, noticed):
+    model.will("Sure.")
+    chat.say(message)
+    assert ("the user's diet is veg" in model.seen[0][0]["content"]) == noticed
 
 
 def test_a_true_order_is_not_corrected(model, chat):

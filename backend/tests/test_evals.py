@@ -86,9 +86,22 @@ def test_quiet_replacement_is_a_failure():
     assert grade(case, ["x"], [honest], []) == ([], [])
 
 
+def test_asking_again_after_the_order_is_a_failure():
+    confused = placed(order())
+    confused.text = "Looks good. Just reply **yes** to confirm."
+    _, failures = check(order(), answers=[SHOWN, confused])
+    assert failures == ["asked for a yes to an order that was already placed"]
+
+
+def test_a_forgotten_dish_is_a_failure():
+    case = Case("t", VEG, "a dosa and an idli", "order", Need(each=("dosa", "idli")))
+    _, failures = check(order(), case=case)
+    assert failures == ["no idli in the order"]
+
+
 def test_impossible_requests_are_known():
     can = {case.id: possible(case) for case in all_cases()}
-    assert len(can) == 59
+    assert len(can) == 63
     assert can["S08"]  # chicken biryani in Mumbai
     assert not can["S15"]  # there is none in Delhi
 

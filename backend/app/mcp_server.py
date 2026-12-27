@@ -103,14 +103,21 @@ def request() -> Iterator[tuple[Session, User]]:
 
 class TwiggyServer(MCPServer):
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Context | None = None):
-        """Accept two common habits of agents.
+        """Accept common habits of agents.
 
-        They fill unused fields with null, "" or [], and they send ["veg"] where "veg" is expected.
+        They fill unused fields with null, "", [] or a limit of 0, and mix up "veg" and ["veg"].
         """
-        given = {key: value for key, value in arguments.items() if value not in (None, "", [])}
+        limits = ("max_price", "max_total", "max_eta_minutes")
+        given = {
+            key: value
+            for key, value in arguments.items()
+            if value not in (None, "", []) and not (key in limits and value == 0)
+        }
         for key, value in given.items():
             if isinstance(value, list) and len(value) == 1 and key != "avoid_allergens":
                 given[key] = value[0]
+        if isinstance(avoid := given.get("avoid_allergens"), str):
+            given["avoid_allergens"] = avoid.split(",")
         return await super().call_tool(name, given, context)
 
 
@@ -140,7 +147,9 @@ def search_restaurants(
     query: Annotated[
         str | None,
         Field(
-            description="Dish or restaurant name, such as 'biryani'. Leave out if any food is fine"
+            max_length=100,
+            description="One dish or restaurant name in English letters, such as 'biryani'. "
+            "Leave out if any food is fine",
         ),
     ] = None,
     cuisine: Annotated[str | None, Field(description="Such as Chinese or Desserts")] = None,
@@ -312,7 +321,7 @@ def place_order(
 
 
 OrderId = Annotated[
-    str | None, Field(description="Such as ORD-1A2B3C4D5E. Leave out for the latest order")
+    str | None, Field(description="The order_id of an order. Leave out for the latest order")
 ]
 
 
@@ -325,7 +334,7 @@ def track_order(order_id: OrderId = None) -> OrderOut:
 
 @mcp.tool(title="Cancel order", annotations=SETS_VALUE)
 def cancel_order(
-    order_id: Annotated[str, Field(description="Such as ORD-1A2B3C4D5E")],
+    order_id: Annotated[str, Field(description="The order_id of the order")],
 ) -> OrderOut:
     """Cancel an order. Only possible until the restaurant starts preparing it."""
     with request() as (session, user):

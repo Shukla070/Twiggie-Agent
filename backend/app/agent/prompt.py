@@ -3,6 +3,7 @@
 import re
 from datetime import datetime
 
+from app.domain.rules import Diet
 from app.models import User
 from app.schemas import CartOut
 
@@ -16,6 +17,9 @@ You are Genie, the food ordering assistant of Twiggy. You order food by calling 
 - If they want to order or get something and a dish fits, do all of this in one go: search, pick the
   best match, add_to_cart, preview_order. Then show it and ask for a yes.
   Name one other option in a few words, so they can switch.
+- If they name different dishes ("a dosa and an idli"), search for the first one, then look for the
+  others with get_menu of the restaurants you found. Call add_to_cart once for every dish. If no
+  restaurant has them all, say which dish is missing.
 - If they are only looking ("what desserts are there?"), show up to 3 options and add nothing.
 - Hindi words are something to search with too: "teekha" is spicy, "meetha" means search with
   cuisine Desserts, "halka" is mild, "nashta" is breakfast.
@@ -105,9 +109,26 @@ def wants_group_order(message: str) -> bool:
     return bool(WITH_FRIENDS.search(message))
 
 
-def mentioned_allergens(user: User, message: str) -> list[str]:
+MEAT = {"chicken", "mutton", "lamb", "beef", "pork", "meat", "fish", "prawn", "shrimp", "keema"}
+MEAT |= {"murgh", "चिकन", "मटन", "मछली"}
+EGG = {"egg", "anda", "अंडा", "अंडे"}
+
+
+def cannot_eat(user: User, message: str) -> list[str]:
     """Asked for "egg fried rice", models quietly search for "fried rice". So we point it out."""
-    return [name for a in user.allergens if (name := a.replace("_", " ")) in message.lower()]
+    message = message.lower()
+    words = {word.removesuffix("s") for word in re.split(r"[\s,.!?;:()।-]+", message)}
+    reasons = [
+        f"the user is allergic to {name}, which their message mentions"
+        for name in (allergen.replace("_", " ") for allergen in user.allergens)
+        if re.search(rf"\b{name}s?\b", message)  # not "eggless"
+    ]
+    forbidden = {Diet.NONVEG: set(), Diet.EGGETARIAN: MEAT}.get(Diet(user.diet), MEAT | EGG)
+    reasons += [
+        f"the user's diet is {user.diet}, but their message mentions {word}"
+        for word in sorted(words & forbidden)
+    ]
+    return reasons
 
 
 def system_prompt(
@@ -137,10 +158,10 @@ def system_prompt(
         lines.append(
             f"- {habits} Use this to choose or suggest, but what they say now comes first."
         )
-    if said := mentioned_allergens(user, message):
+    if said := cannot_eat(user, message):
         lines.append(
-            f"- Their message mentions {' and '.join(said)}, which they are allergic to. If they "
-            "asked for a dish with it, start your answer by saying that you can't offer it and why."
+            f"- Note: {' and '.join(said)}. If they asked for a dish with it, start your answer by "
+            "saying that you can't offer it and why."
         )
     if wants_group_order(message):
         lines.append(

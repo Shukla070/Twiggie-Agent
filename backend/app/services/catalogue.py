@@ -87,6 +87,8 @@ def _text_matches(restaurants: list[Restaurant], query: str) -> tuple[list[Dish]
     dataset is a dessert shop.
     """
     wanted = _words(query) - FILLER
+    if not wanted and re.search(r"[^\W\d_a-zA-Z]", query):
+        return [], False  # another alphabet, such as "डोसा". It must not mean "any food".
     if not wanted:
         return [dish for r in restaurants for dish in r.dishes], True
 
@@ -128,7 +130,7 @@ def search(session: Session, user: User, filters: SearchFilters) -> SearchOut:
         )
     )
     if filters.cuisine:
-        cuisine = _words(filters.cuisine)
+        cuisine = _words(filters.cuisine) - FILLER
         restaurants = [r for r in restaurants if cuisine <= _words(r.cuisine)]
 
     candidates, exact_match = _text_matches(restaurants, filters.query or "")
@@ -199,7 +201,7 @@ def search(session: Session, user: User, filters: SearchFilters) -> SearchOut:
 def _explain(candidates: int, matched: int, removed: Counter[str], city: str) -> str:
     """Tell the agent why results are missing, so it can offer an honest alternative."""
     if not candidates:
-        return f"Nothing in {city} matches that name or cuisine."
+        return f"Nothing in {city} matches that name or cuisine. Names are in English letters."
     text = "No dish fits."
     if matched:
         # Agents saw "allergens: dairy" and refused dishes to people who can eat dairy.

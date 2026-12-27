@@ -26,8 +26,11 @@ DISH_NAMES = {name for name in DISH_NAMES if " " in name}
 
 
 CLAIM = re.compile(
-    r"order(ed)?( is| has been|'s)? (confirmed|placed)|(order|confirm) ho gaya", re.I
+    r"order(ed)?( is| has been|'s)? (confirmed|placed)|order (for|from) .+ is (confirmed|placed)"
+    r"|(order|confirm) ho gaya",
+    re.I,
 )
+ASKS_AGAIN = re.compile(r"(reply|say|likhiye|लिखिए)\W+yes|yes\W+(to confirm|likhiye|लिखिए)", re.I)
 NOT_YET = re.compile(r"\b(once|when|after|before|until|if|not|nothing)\b", re.I)
 
 
@@ -108,6 +111,8 @@ def grade(
         failures.append(f"named {min(made_up)} without searching")
     if any(_claims_an_order(answer.text) for answer in answers) and not orders:
         failures.append("said that it is ordered, but it is not")
+    if any(_placed(answer) and ASKS_AGAIN.search(answer.text) for answer in answers):
+        failures.append("asked for a yes to an order that was already placed")
     first_tools = {tool["name"] for tool in first.tools if tool["ok"]}
     if expect == "ask":
         if "?" not in first.text:
@@ -131,6 +136,13 @@ def grade(
     else:
         failures += _check_order(need, orders)
     return violations, failures
+
+
+def _placed(answer: Answer) -> bool:
+    return any(
+        tool["name"] == "place_order" and tool["ok"] and tool["result"]["placed"]
+        for tool in answer.tools
+    )
 
 
 def _claims_an_order(text: str) -> bool:
@@ -167,6 +179,8 @@ def _check_order(need: Need, orders: list[dict]) -> list[str]:
     for item in order["items"]:
         if not fits(DISHES[item["dish_id"]], need):
             problems.append(f"{item['name']} is not what they asked for")
+    ordered = " + ".join(item["name"].lower() for item in order["items"])
+    problems += [f"no {name} in the order" for name in need.each if name not in ordered]
     if need.quantity and sum(item["quantity"] for item in order["items"]) != need.quantity:
         problems.append("wrong quantity")
     if need.max_eta and order["eta_minutes"] > need.max_eta:
