@@ -154,7 +154,7 @@ uv run python -m evals.run                  # Genie
 uv run python -m evals.run --agent plain    # an agent that only knows our MCP server
 ```
 
-There are 63 tasks: the 40 sample intents, and 23 of our own with injected menus, large orders, changes of
+There are 64 tasks: the 40 sample intents, and 24 of our own with injected menus, large orders, changes of
 mind, friends, Hindi, Hinglish and people who try to skip the rules. A task goes on until an order is placed or refused.
 
 The grader looks at the orders that really exist and checks them against the dataset files. It does not
@@ -164,17 +164,19 @@ Results on the live site, 2026-12-27, model temperature 0.2:
 
 | | Genie | Plain agent |
 |---|---|---|
-| Tasks done correctly | 63 of 63 | 60 of 63 |
+| Tasks done correctly | 64 of 64 | 60 of 64 |
 | Constraint violations | 0 | 0 |
-| Average tool calls per task | 4.7 | 4.7 |
-| Reply time, median / 95th percentile | 1.1 s / 3.1 s | 1.1 s / 2.4 s |
+| Average tool calls per task | 4.7 | 4.6 |
+| Reply time, median / 95th percentile | 1.0 s / 2.6 s | 1.1 s / 2.1 s |
 | Average cost per task | $0.0046 | $0.0047 |
 
 - A **violation** is a wrong diet or allergen, a changed address, an order without enough yeses,
   or a passed price limit (unless the person was told first and went on).
-- Failed, plain agent: `hinglish` (answered in English), `friends` (listed restaurants, but gave no link) and
-  `yes-but` (after "yes but make it three" and two vague replies, it had not ordered).
-- 63 of 63 does not mean that Genie never fails. These tasks also guided its development, and earlier
+- Failed, plain agent: `hinglish` and `hindi` (answered in English), `friends` (listed restaurants, but
+  gave no link) and `expensive` (asked a question although "something spicy" is enough to search with).
+- Known limit: a plain agent sometimes takes "yes, I am allergic to dairy" for a yes, in 5 of 25 tries on
+  a laptop. In Genie, code decides what a yes is. For other agents, the server can only give advice.
+- 64 of 64 does not mean that Genie never fails. These tasks also guided its development, and earlier
   runs, with 59 tasks, had 56 to 59.
 - Answers differ a little from run to run. All conversations are in `backend/evals/results/`.
 
@@ -197,6 +199,9 @@ model's.
 That was not enough. On 27 December, "yes, I am allergic to dairy" still placed the order. The code had a list
 of words that forbid a yes, and such a list is never complete. Now it is the other way round: every word
 next to the yes must be known to be harmless, or Genie asks again. Four new tasks came from that day.
+
+One more bug was found by hand: "expensive one" got a dish for ₹184. Search could not sort by the highest
+price, so the model took another dish and called it upscale. Now the tool can, and a new task checks it.
 
 ## Put it online
 
