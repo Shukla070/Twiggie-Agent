@@ -18,6 +18,32 @@ No real food and no real money: the restaurants are made up, and a demo order is
 
 How it works, and why it is built this way: [ARCHITECTURE.md](ARCHITECTURE.md)
 
+## Test logins
+
+| To test | Login |
+|---|---|
+| The web page | None needed. "Try the demo" makes a new account for you, with an empty cart |
+| The page with your own diet and allergies | "Create an account". Any made-up address works, because no email is sent |
+| The MCP server or the API | A token from [`/api/eval/token`](#get-a-test-token). Every call makes a new user with the profile you send |
+
+There is no shared password, so two testers never see or change each other's cart.
+
+## Feature status
+
+| Feature | Status |
+|---|---|
+| Accounts, search, menus, cart, preview, orders, tracking, cancelling | Done |
+| MCP server at `/mcp` with a token for each user | Done, 10 tools |
+| `POST /api/eval/token` | Done |
+| Genie: streaming chat, visible tool calls, live cart, a yes before every order | Done |
+| Evals, for Genie and for a plain MCP agent | Done, 64 tasks |
+| Second yes above ₹2,000, by MCP elicitation where the client supports it | Done |
+| Group orders with friends | Done (extra) |
+| Hindi and Hinglish, voice input | Done (extra). Voice needs a browser with speech recognition, such as Chrome |
+| Memory of past orders | Done (extra). "My usual please" works. "What I had last time" often only names the dish |
+| Proof of a yes for agents other than Genie | Partly. The server proves that the cart was previewed, not that a person said yes, unless the client supports elicitation |
+| Password reset, email check, real payments, automatic database backups | Not built |
+
 ## Run it locally
 
 You need Docker, [uv](https://docs.astral.sh/uv/) and Node.js 22.
@@ -202,6 +228,27 @@ next to the yes must be known to be harmless, or Genie asks again. Four new task
 
 One more bug was found by hand: "expensive one" got a dish for ₹184. Search could not sort by the highest
 price, so the model took another dish and called it upscale. Now the tool can, and a new task checks it.
+
+## AI usage log
+
+An AI coding assistant wrote most of the code, the tests and the documents in this repository, in sessions that I
+directed. Genie itself runs on a language model, too (see above).
+
+| Part | What AI did | What I did |
+|---|---|---|
+| Design | Studied the dataset, proposed the architecture and the guardrails | Chose Python, React and AWS, and Bedrock with Groq as the backup. Questioned the hidden instructions in the data, the rule for double orders and the choice of no agent framework |
+| Backend, MCP server, Genie | Wrote the code and the tests | Decided what to build next, and approved each step |
+| Evals | Wrote the tasks and the grader, ran them and fixed what failed | Decided what goes live |
+| Web page | Wrote it, and tried it in a browser | Tested voice input in English and Hindi |
+| Hosting | Wrote the Docker, HTTPS and deploy files | Created the server, the firewall rules, the fixed address and the domain. Ran every update and a restart test |
+| Testing by hand | Tried replies that are almost a yes | Found that "expensive one" got a cheap dish and that "something spicy" got a question. Both are fixed |
+
+Where AI was wrong, and how it was noticed:
+
+- "Perfect choice", and later "yes, I am allergic to dairy", placed an order. Found by trying such replies.
+- `replace_cart` added dishes instead of replacing them. Found by repeating the evals.
+- Search could not sort by the highest price. Found by hand, on the live site.
+- One fix broke the answer after a real yes, while all tests passed. Found by reading the chats.
 
 ## Put it online
 

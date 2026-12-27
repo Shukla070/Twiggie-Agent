@@ -157,6 +157,23 @@ last 2. One sentence about past orders (favourite dishes, cuisine and spice leve
 
 ## Data
 
+```mermaid
+erDiagram
+    users ||--o{ auth_tokens : has
+    users ||--o| carts : has
+    users ||--o{ confirmations : previews
+    users ||--o{ orders : places
+    users ||--o| conversations : has
+    users ||--o{ groups : hosts
+    restaurants ||--o{ dishes : offers
+    restaurants ||--o{ orders : receives
+    carts ||--o{ cart_items : contains
+    dishes ||--o{ cart_items : "is in"
+    groups ||--o{ friends : "is joined by"
+    friends |o--o{ cart_items : chooses
+    confirmations ||--o| orders : "allows at most one"
+```
+
 | Table | Worth knowing |
 |---|---|
 | `users`, `auth_tokens` | Login sessions and agent tokens are different kinds with different rights |
