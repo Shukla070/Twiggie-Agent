@@ -9,7 +9,7 @@ from app.domain.rules import blocked_reasons
 from app.errors import Conflict, DomainError, NotFound
 from app.models import Cart, CartItem, Dish, Friend, User
 from app.schemas import CartOut, LineItem
-from app.services.catalogue import delivery_problem, distance_to
+from app.services.catalogue import delivery_problem, distance_to, is_called
 from app.services.users import diner_of
 
 MAX_QUANTITY = 20
@@ -35,11 +35,23 @@ def lock_cart(session: Session, user: User) -> Cart:
 
 
 def add_item(
-    session: Session, user: User, dish_id: str, quantity: int = 1, replace_cart: bool = False
+    session: Session,
+    user: User,
+    dish_id: str,
+    quantity: int = 1,
+    replace_cart: bool = False,
+    dish_name: str = "",
 ) -> CartOut:
+    """`dish_name` works like a check digit: an agent that mixed up two ids is stopped here."""
     dish = session.get(Dish, dish_id.strip().upper(), options=[selectinload(Dish.restaurant)])
     if dish is None:
         raise NotFound("dish_not_found", f"There is no dish '{dish_id}'.")
+    if not is_called(dish, dish_name):
+        raise Conflict(
+            "wrong_dish",
+            f"{dish.id} is '{dish.name}', not '{dish_name}'. Nothing was added. "
+            f"Search for '{dish_name}' and use the id from the result.",
+        )
     _check_quantity(quantity)
     if problem := dish_problem(user, dish):
         raise DomainError("dish_not_allowed", problem)

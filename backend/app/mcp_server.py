@@ -141,7 +141,7 @@ SETS_VALUE = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
 )
 
-DishId = Annotated[str, Field(description="Dish id from a search or menu, such as D0001")]
+DishId = Annotated[str, Field(description="Copy the id from a search or menu. Never guess it")]
 
 
 @mcp.tool(title="Search restaurants and dishes", annotations=READ_ONLY)
@@ -202,7 +202,7 @@ def search_restaurants(
 
 @mcp.tool(title="Get a menu", annotations=READ_ONLY)
 def get_menu(
-    restaurant_id: Annotated[str, Field(description="Restaurant id or full name, such as R001")],
+    restaurant_id: Annotated[str, Field(description="Id from a search, or the full name")],
 ) -> MenuOut:
     """Get the menu of one restaurant, split into dishes that are safe for the user and blocked."""
     with request() as (session, user):
@@ -212,6 +212,10 @@ def get_menu(
 @mcp.tool(title="Add to cart", annotations=CHANGES_CART)
 def add_to_cart(
     dish_id: DishId,
+    dish_name: Annotated[
+        str,
+        Field(max_length=100, description="Name of the dish the user wants, to check the id"),
+    ] = "",
     quantity: Annotated[int, Field(description="How many to add, 1-20")] = 1,
     replace_cart: Annotated[
         bool,
@@ -220,7 +224,7 @@ def add_to_cart(
 ) -> CartOut:
     """Add a dish to what is in the cart. Dishes that break the diet or allergies are refused."""
     with request() as (session, user):
-        return cart.add_item(session, user, dish_id, quantity, replace_cart)
+        return cart.add_item(session, user, dish_id, quantity, replace_cart, dish_name)
 
 
 @mcp.tool(title="Change a cart item", annotations=SETS_VALUE)

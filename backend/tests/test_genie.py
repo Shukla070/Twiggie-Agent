@@ -405,6 +405,25 @@ def test_a_false_order_is_corrected_by_the_code(model, chat, claim):
     assert chat.orders() == []
 
 
+def test_model_must_name_the_dish_it_adds(model, chat):
+    """An id says nothing about the dish, and the model sometimes mixes them up."""
+    wrong = ("add_to_cart", {"dish_id": DOSA, "dish_name": "Aloo Paratha"})
+    model.will(wrong, "Sorry, I could not add it.")
+    events = chat.say("paratha")
+    assert "is 'Mysore Masala Dosa'" in tool_results(events, "add_to_cart")[0]["result"]
+    schemas = {tool["function"]["name"]: tool["function"]["parameters"] for tool in model.tools}
+    assert "dish_name" in schemas["add_to_cart"]["required"]
+
+
+def test_model_is_told_to_search_again_for_more_dishes(model, chat):
+    """Without a new search it once offered dishes that no restaurant has."""
+    model.will("Here are some.")
+    chat.say("anything else?")
+    assert "search again first" in model.seen[-1][-1]["content"]
+    chat.say("a dosa please")
+    assert "search again first" not in json.dumps(model.seen[-1])
+
+
 def test_model_sees_that_the_order_was_placed(model, chat):
     model.will(ADD, PREVIEW, "Reply yes.")
     chat.say("a dosa please")

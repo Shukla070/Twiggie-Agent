@@ -70,6 +70,12 @@ def _words(text: str) -> set[str]:
     return {word.removesuffix("s") for word in re.findall(r"[a-z0-9]+", text.lower())}
 
 
+def is_called(dish: Dish, name: str) -> bool:
+    """Part of the name is enough, and the size in brackets does not matter."""
+    said, real = (_words(text.partition("(")[0]) for text in (name, dish.name))
+    return said <= real or real <= said
+
+
 # Words agents add to a query that are not part of any dish name. Spice has its own filter.
 # "vegan" must not be here: ignoring it would offer dishes with dairy as if they were vegan.
 FILLER = _words(

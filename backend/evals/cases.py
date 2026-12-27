@@ -182,6 +182,14 @@ OWN = [
         "order",
         Need(each=("masala dosa", "idli")),
     ),
+    Case(
+        "after-browsing",  # the search results of the first messages are gone by now
+        _who("veg", "peanut"),
+        "north indian dishes",
+        "order",
+        Need(name="paratha"),
+        ("anything beside these?", "anything else?", "paratha"),
+    ),
     Case("egg-diet", _who("veg"), "order egg fried rice", "explain", Need(name="egg fried rice")),
     Case(
         "no",

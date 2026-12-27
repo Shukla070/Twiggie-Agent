@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from contextlib import asynccontextmanager
 
 import httpx2
@@ -141,6 +142,35 @@ async def test_allergens_may_come_as_text(live_url, mode):
         as_text = await call(client, "search_restaurants", avoid_allergens="dairy, nuts")
         as_list = await call(client, "search_restaurants", avoid_allergens=["dairy", "nuts"])
         assert as_text == as_list
+
+
+@pytest.mark.parametrize(
+    ("name", "fits"),
+    [
+        *(
+            ("Mysore Masala Dosa", True),
+            ("masala dosa", True),
+            ("Mysore Masala Dosa (Large)", True),
+        ),
+        *(("dosas", True), ("", True), ("मसाला डोसा", True)),
+        *(("Aloo Paratha", False), ("Paneer Dosa", False)),
+    ],
+)
+async def test_a_mixed_up_dish_id_is_refused(live_url, name, fits):
+    """Seen on the live site: "paratha" became a Mysore Masala Dosa, because the id was a guess."""
+    async with connect(live_url, new_token(live_url)) as client:
+        if fits:
+            await call(client, "add_to_cart", dish_id=DOSA, dish_name=name)
+            return
+        text = await refusal(client, "add_to_cart", dish_id=DOSA, dish_name=name)
+        assert "is 'Mysore Masala Dosa'" in text
+        assert (await call(client, "view_cart"))["items"] == []
+
+
+async def test_no_example_id_that_an_agent_could_copy(live_url):
+    async with connect(live_url, new_token(live_url)) as client:
+        for tool in (await client.list_tools()).tools:
+            assert not re.search(r"D\d{4}|R\d{3}|ORD-", f"{tool.description}{tool.input_schema}")
 
 
 async def test_unused_fields_may_be_empty(live_url, mode):

@@ -45,6 +45,11 @@ NOT_A_PLAIN_YES = (
     "\n\n(Note from the app: this was not a plain yes, so NOTHING IS ORDERED, and you can't order. "
     "Do or answer what else they said. Then call preview_order and ask them to reply yes.)"
 )
+ASKS_FOR_MORE = re.compile(r"\b(else|others?|another|more|besides?|different|aur)\b|और", re.I)
+SEARCH_AGAIN = (
+    "\n\n(Note from the app: if they want to see more dishes, search again first. Name only dishes "
+    "that are in a search or menu result which you can still see.)"
+)
 CORRECTION = "\n\nSorry, that was wrong: **nothing is ordered yet**. This still needs your yes."
 
 Emit = Callable[[dict], None]
@@ -84,7 +89,7 @@ class Turn:
                 "function": {
                     "name": tool.name,
                     "description": tool.description,
-                    "parameters": tool.input_schema,
+                    "parameters": _with_dish_name(tool.input_schema),
                 },
             }
             for tool in (await self.mcp.list_tools()).tools
@@ -100,7 +105,11 @@ class Turn:
             await self._order_what_was_shown(preview)
         elif preview:
             self.preview_lapsed = True
-        note = NOT_A_PLAIN_YES if self.preview_lapsed and has_a_yes(self.text) else ""
+        note = ""
+        if self.preview_lapsed and has_a_yes(self.text):
+            note = NOT_A_PLAIN_YES
+        elif ASKS_FOR_MORE.search(self.text):
+            note = SEARCH_AGAIN
         asked = {"role": "user", "content": self.text + note}
 
         for step in range(1, MAX_STEPS + 1):
@@ -268,6 +277,13 @@ class Turn:
         if result.is_error:
             return False, result.content[0].text
         return True, result.structured_content
+
+
+def _with_dish_name(schema: dict) -> dict:
+    """For other agents the name is optional. Ours must always send it, so the id gets checked."""
+    if "dish_name" not in schema["properties"]:
+        return schema
+    return {**schema, "required": [*schema.get("required", []), "dish_name"]}
 
 
 def shorten(messages: list[dict]) -> list[dict]:
