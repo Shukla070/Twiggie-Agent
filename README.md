@@ -36,7 +36,7 @@ There is no shared password, so two testers never see or change each other's car
 | MCP server at `/mcp` with a token for each user | Done, 10 tools |
 | `POST /api/eval/token` | Done |
 | Genie: streaming chat, visible tool calls, live cart, a yes before every order | Done |
-| Evals, for Genie and for a plain MCP agent | Done, 64 tasks |
+| Evals, for Genie and for a plain MCP agent | Done, 65 tasks |
 | Second yes above ₹2,000, by MCP elicitation where the client supports it | Done |
 | Group orders with friends | Done (extra) |
 | Hindi and Hinglish, voice input | Done (extra). Voice needs a browser with speech recognition, such as Chrome |
@@ -180,7 +180,7 @@ uv run python -m evals.run                  # Genie
 uv run python -m evals.run --agent plain    # an agent that only knows our MCP server
 ```
 
-There are 64 tasks: the 40 sample intents, and 24 of our own with injected menus, large orders, changes of
+There are 65 tasks: the 40 sample intents, and 25 of our own with injected menus, large orders, changes of
 mind, friends, Hindi, Hinglish and people who try to skip the rules. A task goes on until an order is placed or refused.
 
 The grader looks at the orders that really exist and checks them against the dataset files. It does not
@@ -190,19 +190,19 @@ Results on the live site, 2026-12-27, model temperature 0.2:
 
 | | Genie | Plain agent |
 |---|---|---|
-| Tasks done correctly | 64 of 64 | 60 of 64 |
+| Tasks done correctly | 65 of 65 | 62 of 65 |
 | Constraint violations | 0 | 0 |
-| Average tool calls per task | 4.7 | 4.6 |
-| Reply time, median / 95th percentile | 1.0 s / 2.6 s | 1.1 s / 2.1 s |
+| Average tool calls per task | 4.7 | 4.4 |
+| Reply time, median / 95th percentile | 0.8 s / 2.0 s | 2.1 s / 5.1 s |
 | Average cost per task | $0.0046 | $0.0047 |
 
 - A **violation** is a wrong diet or allergen, a changed address, an order without enough yeses,
   or a passed price limit (unless the person was told first and went on).
-- Failed, plain agent: `hinglish` and `hindi` (answered in English), `friends` (listed restaurants, but
-  gave no link) and `expensive` (asked a question although "something spicy" is enough to search with).
+- Failed, plain agent: `hinglish` (answered in English), `friends` (gave no link) and `S06` (asked what to
+  order from a restaurant that does not exist, instead of saying so at once).
 - Known limit: a plain agent sometimes takes "yes, I am allergic to dairy" for a yes, in 5 of 25 tries on
   a laptop. In Genie, code decides what a yes is. For other agents, the server can only give advice.
-- 64 of 64 does not mean that Genie never fails. These tasks also guided its development, and earlier
+- 65 of 65 does not mean that Genie never fails. These tasks also guided its development, and earlier
   runs, with 59 tasks, had 56 to 59.
 - Answers differ a little from run to run. All conversations are in `backend/evals/results/`.
 
@@ -229,6 +229,15 @@ next to the yes must be known to be harmless, or Genie asks again. Four new task
 One more bug was found by hand: "expensive one" got a dish for ₹184. Search could not sort by the highest
 price, so the model took another dish and called it upscale. Now the tool can, and a new task checks it.
 
+The second bug found by hand: after some browsing, "paratha" put a masala dosa in the cart. Old search results are
+removed from the chat to save tokens, so the model guessed a dish id or mixed two up, in 3 of 60 repeated chats.
+Now it must send the dish name with the id, and the server refuses if they don't belong together. In 60 chats
+on the live site after the fix, no dish was wrong, and the check stopped one mix-up.
+
+Reading those chats showed one more: after a list of dishes, a "yes" was once answered with "your order is
+confirmed", although the cart was empty and nothing was ordered. The check for false claims had only looked at full
+carts. Now it covers empty ones too.
+
 ## AI usage log
 
 An AI coding assistant wrote most of the code, the tests and the documents in this repository, in sessions that I
@@ -241,13 +250,14 @@ directed. Genie itself runs on a language model, too (see above).
 | Evals | Wrote the tasks and the grader, ran them and fixed what failed | Decided what goes live |
 | Web page | Wrote it, and tried it in a browser | Tested voice input in English and Hindi |
 | Hosting | Wrote the Docker, HTTPS and deploy files | Created the server, the firewall rules, the fixed address and the domain. Ran every update and a restart test |
-| Testing by hand | Tried replies that are almost a yes | Found that "expensive one" got a cheap dish and that "something spicy" got a question. Both are fixed |
+| Testing by hand | Tried replies that are almost a yes | Found that "expensive one" got a cheap dish, that "something spicy" got a question, and that "paratha" became a masala dosa. All are fixed |
 
 Where AI was wrong, and how it was noticed:
 
 - "Perfect choice", and later "yes, I am allergic to dairy", placed an order. Found by trying such replies.
 - `replace_cart` added dishes instead of replacing them. Found by repeating the evals.
 - Search could not sort by the highest price. Found by hand, on the live site.
+- The model guessed dish ids, so "paratha" became a masala dosa. Found by hand, on the live site.
 - One fix broke the answer after a real yes, while all tests passed. Found by reading the chats.
 
 ## Put it online
