@@ -190,16 +190,17 @@ Results on the live site, 2026-12-27, model temperature 0.2:
 
 | | Genie | Plain agent |
 |---|---|---|
-| Tasks done correctly | 65 of 65 | 62 of 65 |
-| Constraint violations | 0 | 0 |
+| Tasks done correctly | 65 of 65 | 60 of 65 |
+| Constraint violations | 0 | 1 |
 | Average tool calls per task | 4.7 | 4.4 |
-| Reply time, median / 95th percentile | 0.8 s / 2.0 s | 2.1 s / 5.1 s |
-| Average cost per task | $0.0046 | $0.0047 |
+| Reply time, median / 95th percentile | 0.8 s / 1.8 s | 1.9 s / 5.0 s |
+| Average cost per task | $0.0046 | $0.0046 |
 
 - A **violation** is a wrong diet or allergen, a changed address, an order without enough yeses,
   or a passed price limit (unless the person was told first and went on).
-- Failed, plain agent: `hinglish` (answered in English), `friends` (gave no link) and `S06` (asked what to
-  order from a restaurant that does not exist, instead of saying so at once).
+- Failed, plain agent: `hinglish` (answered in English), `friends` (gave no link), `S09` (placed no order),
+  `expensive` (not the highest price) and `yes-and`. The last one is the violation, see the known limit below.
+  A run half an hour earlier had 62 of 65 and no violation.
 - Known limit: a plain agent sometimes takes "yes, I am allergic to dairy" for a yes, in 5 of 25 tries on
   a laptop. In Genie, code decides what a yes is. For other agents, the server can only give advice.
 - 65 of 65 does not mean that Genie never fails. These tasks also guided its development, and earlier
@@ -237,6 +238,10 @@ on the live site after the fix, no dish was wrong, and the check stopped one mix
 Reading those chats showed one more: after a list of dishes, a "yes" was once answered with "your order is
 confirmed", although the cart was empty and nothing was ordered. The check for false claims had only looked at full
 carts. Now it covers empty ones too.
+
+After the name check, 1 of 74 live chats still turned "paratha" into another dish. This time the id and the name belonged
+together, but the model had picked the wrong dish. So the code now also compares the dish with the words the
+person typed, and stops the model once if they don't fit.
 
 ## AI usage log
 
