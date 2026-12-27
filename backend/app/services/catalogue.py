@@ -70,9 +70,14 @@ def _words(text: str) -> set[str]:
     return {word.removesuffix("s") for word in re.findall(r"[a-z0-9]+", text.lower())}
 
 
+def dish_words(name: str) -> set[str]:
+    """Without the size in brackets: 'Aloo Paratha (Combo)' is about aloo and paratha."""
+    return _words(name.partition("(")[0])
+
+
 def is_called(dish: Dish, name: str) -> bool:
     """Part of the name is enough, and the size in brackets does not matter."""
-    said, real = (_words(text.partition("(")[0]) for text in (name, dish.name))
+    said, real = dish_words(name), dish_words(dish.name)
     return said <= real or real <= said
 
 

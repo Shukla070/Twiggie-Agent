@@ -23,6 +23,7 @@ from app.agent.prompt import cannot_eat, system_prompt, wants_group_order
 from app.config import settings
 from app.models import User
 from app.schemas import CartOut
+from app.services.catalogue import dish_words
 
 INDIA = ZoneInfo("Asia/Kolkata")
 STUCK = "Sorry, I got stuck there. Your cart shows what I have so far. What should I change?"
@@ -39,6 +40,9 @@ SAYS_IT_IS_ORDERED = re.compile(
     re.IGNORECASE,
 )
 SAYS_IT_ORDERS_NOW = re.compile(r"I(['’]ll| will)[^.!?\n]* place (your|the|it\b)", re.IGNORECASE)
+DISH_NAME = re.compile(r'id": "D\d{4}", "name": "([^"]+)"')  # in the tool results
+NOT_WANTED = re.compile(r"\b(no|not|but|without|except|instead of) \w+", re.IGNORECASE)
+NOT_A_DISH = {"veg", "egg", "peanut"}  # in dish names, but people also use them for their diet
 ORDER_ID = re.compile(r"ORD\W{0,3}(\w*\d\w*)")  # models like to write a longer dash
 # Shown to the model right behind the message. In the system prompt it was mostly ignored.
 NOT_A_PLAIN_YES = (
@@ -87,6 +91,7 @@ class Turn:
     cart_changed: bool = False  # since the last preview
     preview_lapsed: bool = False  # there was one, but this message is not a yes to it
     placed: bool = False  # an order, in this turn
+    swap_noticed: bool = False
     looked_at_order: bool = False  # a real one, so "it is on its way" is true
     not_found: list[str] = field(default_factory=list)  # dishes and restaurants that do not exist
 
@@ -166,6 +171,14 @@ class Turn:
                 "You cannot place orders. Call preview_order and show it. "
                 "When the user replies yes, the app places the order itself."
             )
+        elif name == "add_to_cart" and (named := self._names_another_dish(arguments)):
+            self.swap_noticed = True
+            ok = False
+            result = (
+                f"Nothing was added. The user said '{named}', but '{arguments['dish_name']}' is "
+                "something else. Search for what they said and add that. Only if they really want "
+                "this one, call add_to_cart again."
+            )
         else:
             event["arguments"] = arguments = self._without_invented_limits(arguments)
             ok, result = await self._call_mcp(name, arguments)
@@ -200,6 +213,20 @@ class Turn:
         if ok and name == "preview_order":
             message["content"] += self._what_to_explain()
         return message
+
+    def _names_another_dish(self, arguments: dict) -> str:
+        """Dish words the person typed, if none of them is in the dish that the model picked.
+
+        Only words from dishes in this chat count. Said once per message, because the person may
+        have typed "paratha is too oily", and code can't understand that.
+        """
+        picked = dish_words(str(arguments.get("dish_name") or ""))
+        if self.swap_noticed or not picked:
+            return ""
+        results = " ".join(m["content"] for m in self.state.messages if m["role"] == "tool")
+        known = set().union(*map(dish_words, DISH_NAME.findall(results))) - NOT_A_DISH
+        typed = dish_words(NOT_WANTED.sub(" ", self.text)) & known
+        return "" if typed & picked else " ".join(sorted(typed))
 
     def _what_to_explain(self) -> str:
         """Models tend to swap a dish without a word. A note right before they write prevents it."""

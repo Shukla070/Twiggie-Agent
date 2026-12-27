@@ -438,6 +438,35 @@ def test_model_must_name_the_dish_it_adds(model, chat):
     assert "dish_name" in schemas["add_to_cart"]["required"]
 
 
+CHOLE = ("add_to_cart", {"dish_id": "D2401", "dish_name": "Chole Bhature"})
+
+
+def test_model_cannot_quietly_swap_the_dish_the_person_named(model, chat):
+    """Seen on the live site. The id and the name were right, but it was not what they typed."""
+    model.will(("search_restaurants", {"query": "paratha"}), "There is Aloo Paratha.")
+    chat.say("north indian dishes")
+    model.steps = [CHOLE, "Sorry."]
+    refused = tool_results(chat.say("paratha"), "add_to_cart")
+    assert "The user said 'paratha'" in refused[0]["result"]
+    assert chat.get("/api/cart").json()["items"] == []
+
+    # They may not want it at all. The code can't know that, so it stops the model only once.
+    model.steps = [CHOLE, CHOLE, "Added."]
+    results = tool_results(chat.say("paratha is too oily for me"), "add_to_cart")
+    assert [result["ok"] for result in results] == [False, True]
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["chole bhature please", "the second one", "a veg dinner", "anything but paratha"],
+)
+def test_a_dish_that_fits_the_message_is_added_at_once(model, chat, message):
+    model.will(("search_restaurants", {"query": "paratha"}), "There is Aloo Paratha.")
+    chat.say("north indian dishes")
+    model.steps = [CHOLE, "Added."]
+    assert tool_results(chat.say(message), "add_to_cart")[0]["ok"]
+
+
 def test_model_is_told_to_search_again_for_more_dishes(model, chat):
     """Without a new search it once offered dishes that no restaurant has."""
     model.will("Here are some.")
